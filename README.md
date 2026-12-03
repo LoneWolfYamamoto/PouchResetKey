@@ -1,4 +1,4 @@
-# Pouch Reset Key (PouchResetKey) 1.1.0
+# Pouch Reset Key (PouchResetKey) 1.1.1
 
 Press PageDown during a quest or expedition to put the item pouch and the ammo pouch back to what they held when you set out. Extra items go to the item box, and used-up items are refilled from it.
 
@@ -26,7 +26,8 @@ Press PageDown during a quest or expedition to put the item pouch and the ammo p
 - `PageDown`: puts the pouches back to the starting contents. A chat message shows the result (only you see it).
 - `Ctrl` + `PageDown`: remembers the current contents as the ones to go back to. If you change the pouch during a quest at the camp's item box or with an item loadout, `PageDown` still goes back to the departure contents unless you press this first. The remembered contents are used until you next set out.
 - The starting contents are remembered automatically during the loading screen when you go from a town, your room or similar into a field stage.
-- It works only in expedition and quest stages. It does not work in the arenas, the towns, the gathering hubs, your room or the training area.
+- It works only in expedition and quest stages and in Special Arena quests (`ArenaKeyStages`, `ArenaKeyQuests`). In the Special Arena only the key works, not `Ctrl` + key, and only once the quest has started (about 3 seconds after the arena has loaded). It does not work in arena quests, challenge quests, the towns, the gathering hubs, your room or the training area.
+- In quests that hand out a fixed pouch, and while the game is saving, the key does nothing (`MessageNotNow`).
 
 ## Settings
 
@@ -47,8 +48,11 @@ Press PageDown during a quest or expedition to put the item pouch and the ammo p
 | `MessageSame` | `"[Pouch] The pouch already holds the starting contents."` | Message when nothing had to change. |
 | `MessageRemembered` | `"[Pouch] Remembered the current contents. The key now puts the pouch back to these."` | Message after `Ctrl` + key. |
 | `MessageNoSnapshot` | `"[Pouch] The starting contents are not remembered yet. Wait a moment and press again."` | Message when the key is pressed before the starting contents are remembered. |
-| `MessageNotHere` | `"[Pouch] Does not work here (only in quest and expedition areas)."` | Message when the key is pressed outside `FieldStages`. |
+| `MessageNotHere` | `"[Pouch] Does not work here (only in quest and expedition areas)."` | Message when the key is pressed outside `FieldStages` and `ArenaKeyStages`. |
+| `MessageNotNow` | `"[Pouch] Does not work now ({why})."` | Message when the key is pressed in a quest that hands out a fixed pouch, or in an arena quest that is not in `ArenaKeyQuests`. `{why}` is a short reason in English. |
 | `FieldStages` | `[101, 102, 103, 104, 105, 106, 107, 108, 109, 203, 403, 405, 406, 409, 411, 412, 413, 415, 416, 417]` | Stage numbers (from HunterPie's stage list) where the mod works: 101-105 the five regions, 106-107 the Great Ravine, 108 Hoarfrost Reach, 109 the Guiding Lands, 203 and 411 the siege areas, 403 Ley Line Corridor, 405 the Confluence, 406 the special Ancient Forest, 409 El Dorado, 412-413 Origin Isle, 415-416 Secluded Valley, 417 Castle Schrade. |
+| `ArenaKeyStages` | `[201, 202]` | Arena stage numbers where the key also works, only in the quests of `ArenaKeyQuests`. Stages that are also in `FieldStages` count as field stages. `[]` turns the key off in the arenas. |
+| `ArenaKeyQuests` | the 59 Special Arena quests | Quest numbers in which the key works in `ArenaKeyStages`: the Special Arena quests, which use your own equipment (331, 332, 333, 431, 432, 433, 434, 531, 532, 533, 534, 631-637, 731-738, 1131-1134, 1231-1238, 1331-1340, 1431-1435, 1632-1636, 51621). Do not add arena quests or challenge quests with fixed equipment. |
 | `SendMaterials` | `true` | Send all the materials in the material pouch that may go to the item box, with the game's own item function: when the material pouch is nearly full (`SendMaterialsAtFreeSlots`), and when Pickup All 1.1.0 or later asks (one of its pickups was refused because the material pouch has no free slot or the material is at its carry limit). Items appraised at the end of the quest, supply items, items the game keeps in the pouch and the items in `MaterialKeepIds` stay. Only in `FieldStages`; never in multiplayer, not after the quest has ended (until you next set out), not in quests that hand out a fixed pouch, and not while the game is saving. `false`: the material pouch is never touched. |
 | `SendMaterialsAtFreeSlots` | `6` | Send the materials as soon as the material pouch (24 slots) has this many free slots or fewer, without Pickup All asking (0 to 24). Checked every 0.25 s. It waits while a menu locks the input, while the game's window to give up or replace an item is open or about to open, and for 2 s after a pickup by the game (by hand). When nothing could go, it waits 60 s unless another kind comes into the pouch. `0`: only when Pickup All asks. |
 | `SendMaterialsLogOnly` | `false` | `true` only works out what would be sent and writes it to the log (with `WriteLog` on); nothing in the game changes. |
@@ -124,7 +128,7 @@ Source: https://github.com/LoneWolfYamamoto/PouchResetKey
 - `PageDown`：ポーチを出発時の中身に戻します。結果はチャットに表示します（自分にだけ見えます）。
 - `Ctrl` + `PageDown`：今の中身を戻し先として覚え直します。クエスト中にキャンプのボックスやアイテムマイセットでポーチを変えたときは、覚え直さないと、`PageDown` で出発時の中身に戻ります。覚え直した中身は、次の出発まで使います。
 - 出発時の中身は、拠点や自室などからフィールドへ移るロード中に自動で記録します。
-- 動くのは探索とクエストのステージだけです。闘技場、拠点、集会エリア、自室、トレーニングエリアでは動きません。
+- 動くのは探索とクエストのステージと、特殊闘技場のクエストだけです。特殊闘技場では `PageDown` だけが効き、`Ctrl` + `PageDown` は効きません。闘技大会、チャレンジクエスト、拠点、集会エリア、自室、トレーニングエリアでは動きません。決まったポーチを渡すクエストでも、キーは効きません。
 
 ### 主な設定
 

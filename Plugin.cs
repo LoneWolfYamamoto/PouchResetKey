@@ -1,4 +1,4 @@
-// Pouch Reset Key (PouchResetKey) 1.1.0
+// Pouch Reset Key (PouchResetKey) 1.1.1
 // SharpPluginLoader 2.0.0 plugin for Monster Hunter: World Iceborne 15.23 (build 421810).
 //
 // One key (PageDown by default) puts the item pouch and the ammo pouch back to what they held when the hunter went
@@ -12,6 +12,23 @@
 //     from) the item section of the item box, ammo and coatings of the ammo pouch the ammo section.
 // Counts are per item id over the whole pouch, so an item that moved to another slot is not moved again.
 // Ctrl + the key remembers the pouch as it is now instead, as the contents to go back to.
+// The key, Ctrl + the key and the Pickup All reset entry points do nothing while the game is writing the save data, and
+// in a quest that hands out a fixed pouch (the game keeps a copy of the own pouches and gives it back at the end of the
+// quest): the quests 50910, 66851 and 66852 (SharpPluginLoader's current quest or the quest entered in this outing),
+// while the byte at cUserData +0x2691A0 is non-zero (the game holds that copy; a byte that cannot be read counts as
+// set), and for the rest of an outing in which that byte was seen non-zero. A reset there would store handed-out items
+// in the box (doubled) and refill own items that the game then overwrites with its copy (lost). The key says
+// MessageNotNow then.
+//
+// The arenas (ArenaKeyStages, 201 and 202): the key (not Ctrl + the key, not the Pickup All entry points, not the
+// materials) also works in a stage of ArenaKeyStages that is not in FieldStages, only when the quest entered in this
+// outing is in ArenaKeyQuests (the 59 Special Arena quests, which take the hunter's own equipment) and
+// SharpPluginLoader's current quest is that one too (or none), and only with start contents remembered on the way
+// into this outing. Arena quests and challenge quests with fixed equipment are not in the list: their pouch may be
+// handed out in town before departure, where the plugin cannot tell it from the hunter's own. The quest is known about
+// 3 s after the arena has loaded; before that the key says MessageNotNow.
+// When the plugin is turned off and on again (ModMenu), the start contents are dropped: the key needs Ctrl + the key or
+// the next outing.
 //
 // Materials to the box (SendMaterials, on by default):
 //   - The materials of the material pouch go to the material section of the item box (a) on their own, as soon as
@@ -65,12 +82,13 @@
 //   another game build, outside FieldStages, before the start contents are remembered, or when the key name is unknown
 //   (ApiSendMaterials needs neither the start contents nor the key).
 //
-// The start contents are remembered SettleSeconds after the stage number (sMhArea+0xD328) changed from a non-field
-// to a field stage. The game writes that number at the start of the stage change, so this is about 2 s into the
+// The start contents are remembered SettleSeconds after the stage number (sMhArea+0xD328) changed from a stage
+// outside FieldStages and ArenaKeyStages to one inside them. The game writes that number at the start of the stage change, so this is about 2 s into the
 // loading screen, not after the hunter appears; the pouch does not change during the load, so the contents are the
 // departure pouch either way.
 // It works only in the stages listed in FieldStages (the regions, the Guiding Lands and the special quest maps; not the
-// arenas 201/202, where challenge quests hand out a fixed pouch, nor the towns, rooms or the training area), only after
+// arenas 201/202, where challenge quests hand out a fixed pouch, nor the towns, rooms or the training area) and in the
+// Special Arena quests in ArenaKeyStages (see above), only after
 // the stage number and the player object have been the same for SettleSeconds, and only when the save data checks
 // pass. The key can therefore work in the later part of a loading screen; nothing changes the pouch then.
 //
@@ -136,11 +154,21 @@ namespace PouchResetKey
         public string MessageRemembered { get; set; } = "[Pouch] Remembered the current contents. The key now puts the pouch back to these.";
         public string MessageNoSnapshot { get; set; } = "[Pouch] The starting contents are not remembered yet. Wait a moment and press again.";
         public string MessageNotHere { get; set; } = "[Pouch] Does not work here (only in quest and expedition areas).";
+        // When the key is pressed in a quest with a fixed pouch, or in an arena outside the Special Arena quests; {why}
+        // is a short reason in English.
+        public string MessageNotNow { get; set; } = "[Pouch] Does not work now ({why}).";
         // Stage numbers where the plugin works (from HunterPie's stage list): 101-105 the five regions, 106-107 the Great
         // Ravine, 108 Hoarfrost Reach, 109 the Guiding Lands, 203/411 the Siege areas, 403 Ley Line Corridor, 405 the
         // Confluence, 406 the special Ancient Forest, 409 El Dorado, 412-413 Origin Isle, 415-416 Secluded Valley,
         // 417 Castle Schrade. Not 201/202 (arenas), 0 (title), 301-306 (towns), 501-506 (rooms, training area).
         public List<int> FieldStages { get; set; } = new() { 101, 102, 103, 104, 105, 106, 107, 108, 109, 203, 403, 405, 406, 409, 411, 412, 413, 415, 416, 417 };
+        // The arenas where the key also works, only in the quests of ArenaKeyQuests (only stages not in FieldStages
+        // count). Empty = the key never works in the arenas.
+        public List<int> ArenaKeyStages { get; set; } = new() { 201, 202 };
+        // The quests in which the key works in those arenas: the 59 Special Arena quests (low and high rank 331-738, master
+        // rank 1131-1636 and 51621), which take the hunter's own equipment. Do not add arena quests or challenge quests
+        // with fixed equipment: their pouch may be handed out in town before departure.
+        public List<int> ArenaKeyQuests { get; set; } = new() { 331, 332, 333, 431, 432, 433, 434, 531, 532, 533, 534, 631, 632, 633, 634, 635, 636, 637, 731, 732, 733, 734, 735, 736, 737, 738, 1131, 1132, 1133, 1134, 1231, 1232, 1233, 1234, 1235, 1236, 1237, 1238, 1331, 1332, 1333, 1334, 1335, 1336, 1337, 1338, 1339, 1340, 1431, 1432, 1433, 1434, 1435, 1632, 1633, 1634, 1635, 1636, 51621 };
         // Write what the plugin does to its own log file (nativePC\plugins\CSharp\PouchResetKey\logs\, a new file at every
         // game start). false = no log file and no logs folder; only the "loaded" line, warnings and errors go to the
         // SharpPluginLoader log.
@@ -175,11 +203,14 @@ namespace PouchResetKey
     {
         public string Name => "PouchResetKey";
         public string Author => "LoneWolfYamamoto";
-        private const string Ver = "1.1.0";
+        private const string Ver = "1.1.1";
 
         // (The optional menu mod ModMenu reads _config by reflection; keep the name.)
         private Config _config;
         private HashSet<int> _field = new();
+        // The arenas where the key works (ArenaKeyStages without FieldStages), their quests, and the stages where the start
+        // contents are remembered (FieldStages and those arenas).
+        private HashSet<int> _arenaKey = new(), _arenaKeyQuests = new(), _out = new();
         private int _vk;
         private bool _memOk;
 
@@ -304,7 +335,7 @@ namespace PouchResetKey
         }
 
         // True while the game is writing the save data (sUserData +0x1F8D0 is 2 then, 0 otherwise), or when that cannot
-        // be read. (Used by the materials to the box.)
+        // be read. (Used by the key, Ctrl + the key, the Pickup All reset and the materials to the box.)
         private static bool SaveBusy()
         {
             try
@@ -448,6 +479,11 @@ namespace PouchResetKey
                 _cfgGuard = new ConfigGuard(BeforeConfigUnload);
                 if (_config.WriteLog) OpenLog();
                 _field = new HashSet<int>(_config.FieldStages ?? new());
+                _arenaKey = new HashSet<int>(_config.ArenaKeyStages ?? new());
+                _arenaKey.ExceptWith(_field);
+                _arenaKeyQuests = new HashSet<int>(_config.ArenaKeyQuests ?? new());
+                _out = new HashSet<int>(_field);
+                _out.UnionWith(_arenaKey);
                 _vk = ParseKey(_config.Key);
                 if (_config.SettleSeconds < 0.5f) _config.SettleSeconds = 0.5f;
                 // materials to the box: ids above 0 only; no list in the file = the default list
@@ -462,6 +498,7 @@ namespace PouchResetKey
 
                 var msg = $"loaded {Ver}: enabled={_config.Enabled}, key={_config.Key} (vk 0x{_vk:X2}), refill={_config.Refill}, extras={_config.SendExtras}, " +
                           $"ammo={_config.Ammo}, settle={_config.SettleSeconds:0.0}s, fields={string.Join(",", _field)}, " +
+                          $"arena key={(_arenaKey.Count == 0 || _arenaKeyQuests.Count == 0 ? "off" : string.Join(",", _arenaKey) + $" ({_arenaKeyQuests.Count} quests)")}, " +
                           $"materials={(_config.SendMaterials ? (_config.SendMaterialsLogOnly ? "on (log only)" : "on") : "off")}, " +
                           $"material keep=[{string.Join(",", _matKeep.OrderBy(i => i))}], material chat={_config.SendMaterialsChat}, " +
                           $"materials on its own at {_config.SendMaterialsAtFreeSlots} free slot(s) or fewer{(_config.SendMaterialsAtFreeSlots <= 0 ? " (off)" : "")}, " +
@@ -524,6 +561,8 @@ namespace PouchResetKey
         // ---------- snapshot ----------
         private Item[] _itemSnap, _ammoSnap;
         private string _snapWhy;
+        // The outing the start contents belong to (-1 = none).
+        private int _snapOuting = -1;
 
         private static string Describe(ReadOnlySpan<Item> items)
         {
@@ -539,7 +578,8 @@ namespace PouchResetKey
             _itemSnap = PouchSpan(u, ItemPouchOff, ItemPouchSlots).ToArray();
             _ammoSnap = PouchSpan(u, AmmoPouchOff, AmmoPouchSlots).ToArray();
             _snapWhy = why;
-            Write($"SNAPSHOT ({why}) items:{Describe(_itemSnap)}");
+            _snapOuting = _outingNo;
+            Write($"SNAPSHOT ({why}, outing {_outingNo}, quest {QuestNow()}) items:{Describe(_itemSnap)}");
             Write($"SNAPSHOT ({why}) ammo:{Describe(_ammoSnap)}");
             return true;
         }
@@ -624,6 +664,12 @@ namespace PouchResetKey
 
 #if TEST
         // Offline test hooks, built only with the TEST symbol (-p:DefineConstants=TEST).
+        internal static string TestArenaKey(int questIn, int questNow, Config cfg, bool remembered)
+        {
+            var q = new HashSet<int>(cfg.ArenaKeyQuests ?? new());
+            string why = ArenaKeyWhy(questIn, questNow, q.Contains(questIn), remembered, out var brief);
+            return why == null ? "-" : $"{why} | {brief}";
+        }
         internal static int TestCount(long ud, int id) { int a = BoxCount(ud, Cat.Item, id), b = BoxCount(ud, Cat.Ammo, id); return a + b; }
         internal string TestReset(long ud, Item[] pouch, Item[] snap, Config cfg)
         {
@@ -649,11 +695,21 @@ namespace PouchResetKey
         // Puts the pouches back. quiet = no chat message. Returns a short result, or null when nothing was done.
         private string DoReset(bool quiet, string by)
         {
-            if (!_field.Contains(_stage)) { if (!quiet) Chat(_config.MessageNotHere); Write($"{by}: stage {_stage} is not a field stage, nothing done"); return null; }
+            bool arena = !_field.Contains(_stage) && _arenaKey.Contains(_stage);
+            if (!_field.Contains(_stage) && !arena) { if (!quiet) Chat(_config.MessageNotHere); Write($"{by}: stage {_stage} is not a field stage, nothing done"); return null; }
             if (!Settled()) { Write($"{by}: not settled yet (loading?), nothing done"); return null; }
             if (_itemSnap == null || _snapDue) { if (!quiet) Chat(_config.MessageNoSnapshot); Write($"{by}: no snapshot yet"); return null; }
+            if (SaveBusy()) { if (!quiet) Chat(NotNowText("the game is saving")); Write($"{by}: the game is writing the save data, nothing done"); return null; }
             long u = UserDataPtr();
             if (!LayoutOk(u, out var bad)) { Write($"{by}: {bad}, nothing done"); return null; }
+            string fixedWhy = KeyFixedWhy(u, out var brief);
+            if (fixedWhy != null) { if (!quiet) Chat(NotNowText(brief)); Write($"{by}: {fixedWhy}, nothing done"); return null; }
+            if (arena)
+            {
+                int questIn = OutingQuest(), questNow = QuestNow();
+                string arenaWhy = ArenaKeyWhy(questIn, questNow, _arenaKeyQuests.Contains(questIn), _snapOuting == _outingNo, out var arenaBrief);
+                if (arenaWhy != null) { if (!quiet) Chat(NotNowText(arenaBrief)); Write($"{by}: arena stage {_stage}: {arenaWhy}, nothing done"); return null; }
+            }
 
             _refillNow = _config.Refill;
             var items = PouchSpan(u, ItemPouchOff, ItemPouchSlots);
@@ -686,7 +742,10 @@ namespace PouchResetKey
         // ---------- optional entry points for the Pickup All mod (found by reflection, game thread only) ----------
         // ApiVersion() must stay 1 and the names and signatures must stay as they are: Pickup All looks them up by name.
         private static Plugin _live;
-        private bool ApiReady => _config != null && _config.Enabled && _memOk && _vk != 0 && _field.Contains(_stage) && Settled() && _itemSnap != null && !_snapDue;
+        // Also not while the game writes the save data and not in a quest with a fixed pouch, so that Pickup All gets "will
+        // not help" from ApiStartCount (-1) and ApiFreesSlot (false) and does not ask for a reset there.
+        private bool ApiReady => _config != null && _config.Enabled && _memOk && _vk != 0 && _field.Contains(_stage) && Settled() && _itemSnap != null && !_snapDue
+                                 && !SaveBusy() && KeyFixedWhy(UserDataPtr(), out _) == null;
 
         public static int ApiVersion() => 1;
 
@@ -800,8 +859,8 @@ namespace PouchResetKey
         private bool _kindOk;                       // the pouch kind function has the expected start bytes
         private HashSet<int> _matKeep = new();
 
-        // Outings: an outing starts when the stage number goes from a stage outside FieldStages to one inside it. Stage
-        // numbers below 0 (no area data) are not counted as a change.
+        // Outings: an outing starts when the stage number goes from a stage outside _out (FieldStages and the arenas of
+        // ArenaKeyStages) to one inside it. Stage numbers below 0 (no area data) are not counted as a change.
         private int _realStage = -2;
         private int _outingNo;
         private double _outingAt = -1, _questAt = -1;
@@ -845,6 +904,45 @@ namespace PouchResetKey
         {
             if (NoMaterialQuests.Contains(questNow)) return $"quest {questNow} hands out a fixed pouch";
             if (NoMaterialQuests.Contains(questOuting)) return $"quest {questOuting} hands out a fixed pouch";
+            return null;
+        }
+        // The outing in which the pouch backup byte was seen non-zero in a stage of _out (-1 = none): the key, Ctrl + the key
+        // and the Pickup All reset stay off for the rest of it (the game may give the own pouch back while the hunter is
+        // still there, and the start contents may be the handed-out pouch).
+        private int _fixedOuting = -1;
+        private void PollBackupFlag()
+        {
+            if (!_out.Contains(_realStage) || _fixedOuting == _outingNo) return;
+            long u = UserDataPtr();
+            if (u == 0) return;
+            int f = BackupFlag(u);
+            if (f > 0) { _fixedOuting = _outingNo; Write($"outing {_outingNo}: the game holds a pouch backup (byte {f}); the key stays off for the rest of this outing"); }
+        }
+        // Why the key, Ctrl + the key and the Pickup All reset do nothing now (a quest with a fixed pouch), else null;
+        // brief = the short reason for MessageNotNow.
+        private string KeyFixedWhy(long u, out string brief)
+        {
+            brief = "a quest with a fixed pouch";
+            string why = FixedQuestWhy(QuestNow(), OutingQuest());
+            if (why != null) return why;
+            int flag = BackupFlag(u);
+            why = BackupFlagWhy(flag);
+            if (why != null) { if (flag < 0) brief = "the save data could not be checked"; return why; }
+            if (_fixedOuting == _outingNo) return "the game held a pouch backup earlier in this outing";
+            brief = null;
+            return null;
+        }
+        private string NotNowText(string brief) => (_config.MessageNotNow ?? "").Replace("{why}", brief ?? "");
+        // Why the key does not work now in an arena, else null; brief = the short reason for MessageNotNow. questIn = the
+        // quest entered in this outing (-1 = none), questNow = SharpPluginLoader's current quest, questAllowed = questIn
+        // is in ArenaKeyQuests, remembered = the start contents were remembered on the way into this outing.
+        internal static string ArenaKeyWhy(int questIn, int questNow, bool questAllowed, bool remembered, out string brief)
+        {
+            brief = null;
+            if (questIn < 0) { brief = "the quest has not started yet"; return "no quest entered in this outing yet"; }
+            if (!questAllowed) { brief = "only in Special Arena quests"; return $"quest {questIn} of this outing is not in ArenaKeyQuests"; }
+            if (questNow >= 0 && questNow != questIn) { brief = "the quest is not known"; return $"the current quest {questNow} is not the quest {questIn} of this outing"; }
+            if (!remembered) { brief = "the starting contents of this arena quest are not known"; return "the start contents were not remembered in this outing"; }
             return null;
         }
         // Why not now from the pouch backup byte (BackupFlag), else null.
@@ -1398,14 +1496,26 @@ namespace PouchResetKey
 
         // Back on after being off (ModMenu can switch Enabled while the game runs): the stage was not followed meanwhile,
         // so a quest end may have been missed. No materials are sent for the rest of the current outing.
+        // The start contents are dropped too (the pouch backup byte was not watched meanwhile, so they may be a handed-out
+        // pouch): the key needs Ctrl + the key or the next outing. A fixed-pouch mark on the outing stays, the quest entered
+        // before is forgotten (SharpPluginLoader's current quest still counts), and the stage seen now is taken as it is, so
+        // that the next poll does not remember the pouch in the middle of a quest as the start contents.
         private void MatResync()
         {
             int s = ReadStage();
-            if (s >= 0) _realStage = s;
+            // no area data yet: try again on the next frame (the poll does not count stage numbers below 0 as a change)
+            if (s < 0) { _wasOff = true; return; }
+            _realStage = s;
+            double now = Now;
+            bool wasFixed = _fixedOuting == _outingNo;
             _outingNo++;
+            _outingAt = now;
+            if (wasFixed) _fixedOuting = _outingNo;
             if (_field.Contains(_realStage)) _questOverOuting = _outingNo;
-            _gameBusyAt = Now;   // the game's own pickup was not watched while the plugin was off
-            Write($"turned on again in stage {s}: no materials to the box until the next outing");
+            _itemSnap = null; _ammoSnap = null; _snapOuting = -1; _snapDue = false;
+            _stage = s; _stageSince = now;
+            _gameBusyAt = now;   // the game's own pickup was not watched while the plugin was off
+            Write($"turned on again in stage {s}: the start contents are not known until the next outing or Ctrl+key, no materials to the box until the next outing");
         }
 
         // The player's current action (action set:id), for the log.
@@ -1518,13 +1628,14 @@ namespace PouchResetKey
                     if (s != _stage)
                     {
                         Write($"stage {_stage} -> {s}");
-                        // out of a non-field stage into a field stage: remember the pouch once settled
-                        if (_field.Contains(s) && !_field.Contains(_stage)) _snapDue = true;
-                        if (!_field.Contains(s)) _snapDue = false;
-                        // outings (for the materials to the box), without the stage numbers below 0 (no area data)
+                        // out of a stage not in _out into a stage of _out (a field stage or a key arena): remember the pouch once settled
+                        if (_out.Contains(s) && !_out.Contains(_stage)) _snapDue = true;
+                        if (!_out.Contains(s)) _snapDue = false;
+                        // outings (for the materials to the box, the fixed-pouch mark and the arena key), without the stage numbers below
+                        // 0 (no area data)
                         if (s >= 0 && s != _realStage)
                         {
-                            if (_field.Contains(s) && !_field.Contains(_realStage)) { _outingNo++; _outingAt = now; Write($"outing {_outingNo} starts in stage {s}"); }
+                            if (_out.Contains(s) && !_out.Contains(_realStage)) { _outingNo++; _outingAt = now; Write($"outing {_outingNo} starts in stage {s}"); }
                             _realStage = s;
                         }
                         _stage = s;
@@ -1535,8 +1646,9 @@ namespace PouchResetKey
                     if (_snapDue && Settled())
                     {
                         _snapDue = false;
-                        if (!TakeSnapshot($"entered stage {_stage}")) { _itemSnap = null; _ammoSnap = null; }
+                        if (!TakeSnapshot($"entered stage {_stage}")) { _itemSnap = null; _ammoSnap = null; _snapOuting = -1; }
                     }
+                    try { PollBackupFlag(); } catch (Exception e) { Error("pouch backup flag", e); }
                     // materials to the box: the checks once; its own try, so that it never stops the rest of the update
                     try { if (_config.SendMaterials && _matState == 0) MatSetup(); }
                     catch (Exception e) { Error("materials setup", e); }
@@ -1556,6 +1668,9 @@ namespace PouchResetKey
                         {
                             if (!_field.Contains(_stage)) { Chat(_config.MessageNotHere); Write($"Ctrl+key: stage {_stage} is not a field stage"); }
                             else if (!Settled()) Write("Ctrl+key: not settled yet");
+                            else if (SaveBusy()) { Chat(NotNowText("the game is saving")); Write("Ctrl+key: the game is writing the save data, not remembered"); }
+                            // a pouch the game handed out is never remembered
+                            else if (KeyFixedWhy(UserDataPtr(), out var brief) is string fixedWhy) { Chat(NotNowText(brief)); Write($"Ctrl+key: {fixedWhy}, not remembered"); }
                             else if (TakeSnapshot("Ctrl+key")) Chat(_config.MessageRemembered);
                         }
                         else DoReset(false, "key");
@@ -1568,11 +1683,12 @@ namespace PouchResetKey
 
         public void OnSelectSaveSlot(int slot)
         {
-            try { _itemSnap = null; _ammoSnap = null; _snapDue = false; Write($"save slot {slot}: snapshot cleared"); }
+            try { _itemSnap = null; _ammoSnap = null; _snapDue = false; _snapOuting = -1; _fixedOuting = -1; Write($"save slot {slot}: snapshot cleared"); }
             catch (Exception e) { Error("save slot", e); }
         }
 
-        // A quest started (expeditions start none): the quest of this outing, for the fixed-pouch check of the materials.
+        // A quest started (expeditions start none): the quest of this outing, for the fixed-pouch check (the key, the Pickup
+        // All reset and the materials) and the arena key.
         public void OnQuestEnter(int questId)
         {
             try { _questAt = Now; _questIdIn = questId; Write($"quest enter {questId} (outing {_outingNo})"); }
