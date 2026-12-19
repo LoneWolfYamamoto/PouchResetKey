@@ -1,4 +1,4 @@
-// Pouch Reset Key (PouchResetKey) 1.1.1
+// Pouch Reset Key (PouchResetKey) 1.2.0
 // SharpPluginLoader 2.0.0 plugin for Monster Hunter: World Iceborne 15.23 (build 421810).
 //
 // One key (PageDown by default) puts the item pouch and the ammo pouch back to what they held when the hunter went
@@ -20,13 +20,14 @@
 // in the box (doubled) and refill own items that the game then overwrites with its copy (lost). The key says
 // MessageNotNow then.
 //
-// The arenas (ArenaKeyStages, 201 and 202): the key (not Ctrl + the key, not the Pickup All entry points, not the
-// materials) also works in a stage of ArenaKeyStages that is not in FieldStages, only when the quest entered in this
-// outing is in ArenaKeyQuests (the 59 Special Arena quests, which take the hunter's own equipment) and
-// SharpPluginLoader's current quest is that one too (or none), and only with start contents remembered on the way
-// into this outing. Arena quests and challenge quests with fixed equipment are not in the list: their pouch may be
-// handed out in town before departure, where the plugin cannot tell it from the hunter's own. The quest is known about
-// 3 s after the arena has loaded; before that the key says MessageNotNow.
+// The arenas (ArenaKeyStages, 201 and 202): the key (not Ctrl + the key, not the Pickup All reset entry points) also
+// works in a stage of ArenaKeyStages that is not in FieldStages, only when a quest was entered in this outing and it is
+// not in ArenaKeyBlockedQuests (by default the quests with fixed equipment: the arena quests 3000-3999 and the challenge
+// quests and other fixed-equipment event quests 63000-63999; their pouch may be handed out in town before departure,
+// where the plugin cannot tell it from the hunter's own), SharpPluginLoader's current quest is that one too (or none),
+// and only with start contents remembered on the way into this outing. The quest is known about 3 s after the arena
+// has loaded; before that the key says MessageNotNow. The materials go to the box there too when Pickup All asks
+// (1.2.0), with the same quest checks.
 // When the plugin is turned off and on again (ModMenu), the start contents are dropped: the key needs Ctrl + the key or
 // the next outing.
 //
@@ -49,8 +50,10 @@
 //     supply items, items the game keeps in the pouch and other special items (item data flags 0x1, 0x2, 0x20,
 //     0x2000), the ids in MaterialKeepIds (494 Bazelgeuse Talon by default), an id that is in more than one slot, and
 //     items whose data cannot be read.
-//   - Only in FieldStages (never in the arenas 201/202), after the hunter has settled, with no stage change pending,
-//     with no other hunter in the stage and no other member in the quest session (never in multiplayer), not while
+//   - (a) only in FieldStages and never in multiplayer (another hunter in the stage or another member in the quest
+//     session). (b) also in the arenas of ArenaKeyStages for a quest that is not in ArenaKeyBlockedQuests, and also in
+//     multiplayer (Pickup All decides that with its AutoSendMaterialsInMultiplayer). Both: after the hunter has
+//     settled, with no stage change pending, not while
 //     the game is writing the save data, when the save data checks pass, when no quest ended in this outing, not in
 //     the quests that hand out a fixed pouch (50910, 66851, 66852) and not while the game holds a copy of the pouches
 //     to give back at the end of the quest.
@@ -80,7 +83,8 @@
 //   nothing). Pickup All finds it by name, so an older PouchResetKey without it simply has none; ApiVersion stays 1.
 //   They use primitive types only (each plugin has its own load context) and do nothing when the plugin is off, on
 //   another game build, outside FieldStages, before the start contents are remembered, or when the key name is unknown
-//   (ApiSendMaterials needs neither the start contents nor the key).
+//   (ApiSendMaterials needs neither the start contents nor the key, and since 1.2.0 also works in the arena quests the
+//   key may work in).
 //
 // The start contents are remembered SettleSeconds after the stage number (sMhArea+0xD328) changed from a stage
 // outside FieldStages and ArenaKeyStages to one inside them. The game writes that number at the start of the stage change, so this is about 2 s into the
@@ -88,7 +92,7 @@
 // departure pouch either way.
 // It works only in the stages listed in FieldStages (the regions, the Guiding Lands and the special quest maps; not the
 // arenas 201/202, where challenge quests hand out a fixed pouch, nor the towns, rooms or the training area) and in the
-// Special Arena quests in ArenaKeyStages (see above), only after
+// arena quests of ArenaKeyStages that are not in ArenaKeyBlockedQuests (see above), only after
 // the stage number and the player object have been the same for SettleSeconds, and only when the save data checks
 // pass. The key can therefore work in the later part of a loading screen; nothing changes the pouch then.
 //
@@ -154,21 +158,22 @@ namespace PouchResetKey
         public string MessageRemembered { get; set; } = "[Pouch] Remembered the current contents. The key now puts the pouch back to these.";
         public string MessageNoSnapshot { get; set; } = "[Pouch] The starting contents are not remembered yet. Wait a moment and press again.";
         public string MessageNotHere { get; set; } = "[Pouch] Does not work here (only in quest and expedition areas).";
-        // When the key is pressed in a quest with a fixed pouch, or in an arena outside the Special Arena quests; {why}
-        // is a short reason in English.
+        // When the key is pressed in a quest with a fixed pouch, or in an arena quest in ArenaKeyBlockedQuests; {why} is a
+        // short reason in English.
         public string MessageNotNow { get; set; } = "[Pouch] Does not work now ({why}).";
         // Stage numbers where the plugin works (from HunterPie's stage list): 101-105 the five regions, 106-107 the Great
         // Ravine, 108 Hoarfrost Reach, 109 the Guiding Lands, 203/411 the Siege areas, 403 Ley Line Corridor, 405 the
         // Confluence, 406 the special Ancient Forest, 409 El Dorado, 412-413 Origin Isle, 415-416 Secluded Valley,
         // 417 Castle Schrade. Not 201/202 (arenas), 0 (title), 301-306 (towns), 501-506 (rooms, training area).
         public List<int> FieldStages { get; set; } = new() { 101, 102, 103, 104, 105, 106, 107, 108, 109, 203, 403, 405, 406, 409, 411, 412, 413, 415, 416, 417 };
-        // The arenas where the key also works, only in the quests of ArenaKeyQuests (only stages not in FieldStages
-        // count). Empty = the key never works in the arenas.
+        // The arenas where the key also works (only stages not in FieldStages count). Empty = the key never works in the
+        // arenas.
         public List<int> ArenaKeyStages { get; set; } = new() { 201, 202 };
-        // The quests in which the key works in those arenas: the 59 Special Arena quests (low and high rank 331-738, master
-        // rank 1131-1636 and 51621), which take the hunter's own equipment. Do not add arena quests or challenge quests
-        // with fixed equipment: their pouch may be handed out in town before departure.
-        public List<int> ArenaKeyQuests { get; set; } = new() { 331, 332, 333, 431, 432, 433, 434, 531, 532, 533, 534, 631, 632, 633, 634, 635, 636, 637, 731, 732, 733, 734, 735, 736, 737, 738, 1131, 1132, 1133, 1134, 1231, 1232, 1233, 1234, 1235, 1236, 1237, 1238, 1331, 1332, 1333, 1334, 1335, 1336, 1337, 1338, 1339, 1340, 1431, 1432, 1433, 1434, 1435, 1632, 1633, 1634, 1635, 1636, 51621 };
+        // The quests in which the key never works in those arenas, as quest numbers ("3001") or ranges ("3000-3999"). By
+        // default the quests with fixed equipment: the arena quests (3000-3999) and the challenge quests and the other
+        // fixed-equipment event quests (63000-63999). Their pouch may be handed out in town before departure, so keep
+        // them here. An entry that cannot be read turns the key and the materials off in the arenas.
+        public List<string> ArenaKeyBlockedQuests { get; set; } = new() { "3000-3999", "63000-63999" };
         // Write what the plugin does to its own log file (nativePC\plugins\CSharp\PouchResetKey\logs\, a new file at every
         // game start). false = no log file and no logs folder; only the "loaded" line, warnings and errors go to the
         // SharpPluginLoader log.
@@ -203,14 +208,17 @@ namespace PouchResetKey
     {
         public string Name => "PouchResetKey";
         public string Author => "LoneWolfYamamoto";
-        private const string Ver = "1.1.1";
+        private const string Ver = "1.2.0";
 
         // (The optional menu mod ModMenu reads _config by reflection; keep the name.)
         private Config _config;
         private HashSet<int> _field = new();
-        // The arenas where the key works (ArenaKeyStages without FieldStages), their quests, and the stages where the start
-        // contents are remembered (FieldStages and those arenas).
-        private HashSet<int> _arenaKey = new(), _arenaKeyQuests = new(), _out = new();
+        // The arenas where the key works (ArenaKeyStages without FieldStages) and the stages where the start contents are
+        // remembered (FieldStages and those arenas).
+        private HashSet<int> _arenaKey = new(), _out = new();
+        // ArenaKeyBlockedQuests read (lo, hi), and the entries that could not be read
+        private List<(int lo, int hi)> _arenaBlocked = new();
+        private List<string> _arenaBlockedBad = new();
         private int _vk;
         private bool _memOk;
 
@@ -481,7 +489,15 @@ namespace PouchResetKey
                 _field = new HashSet<int>(_config.FieldStages ?? new());
                 _arenaKey = new HashSet<int>(_config.ArenaKeyStages ?? new());
                 _arenaKey.ExceptWith(_field);
-                _arenaKeyQuests = new HashSet<int>(_config.ArenaKeyQuests ?? new());
+                _arenaBlocked = ParseQuestRanges(_config.ArenaKeyBlockedQuests, out _arenaBlockedBad);
+                // fail closed: a list that is null or has an entry that cannot be read turns the arenas off (a quest with
+                // a fixed pouch must never be let through by a typo)
+                if (_config.ArenaKeyBlockedQuests == null || _arenaBlockedBad.Count > 0)
+                {
+                    if (_arenaKey.Count > 0)
+                        Log.Warn($"[PouchResetKey] ArenaKeyBlockedQuests {(_config.ArenaKeyBlockedQuests == null ? "is null" : "has entries that cannot be read: " + string.Join(",", _arenaBlockedBad))}; the key and the materials do nothing in the arenas");
+                    _arenaKey.Clear();
+                }
                 _out = new HashSet<int>(_field);
                 _out.UnionWith(_arenaKey);
                 _vk = ParseKey(_config.Key);
@@ -498,7 +514,8 @@ namespace PouchResetKey
 
                 var msg = $"loaded {Ver}: enabled={_config.Enabled}, key={_config.Key} (vk 0x{_vk:X2}), refill={_config.Refill}, extras={_config.SendExtras}, " +
                           $"ammo={_config.Ammo}, settle={_config.SettleSeconds:0.0}s, fields={string.Join(",", _field)}, " +
-                          $"arena key={(_arenaKey.Count == 0 || _arenaKeyQuests.Count == 0 ? "off" : string.Join(",", _arenaKey) + $" ({_arenaKeyQuests.Count} quests)")}, " +
+                          $"arena key={(_arenaKey.Count == 0 ? "off" : string.Join(",", _arenaKey) + (_arenaBlocked.Count == 0 ? " (every quest)" : $" (not in {string.Join(",", _arenaBlocked.Select(t => t.lo == t.hi ? $"{t.lo}" : $"{t.lo}-{t.hi}"))})"))}" +
+                          $"{(_arenaBlockedBad.Count == 0 ? "" : $", ArenaKeyBlockedQuests entries skipped: {string.Join(",", _arenaBlockedBad)}")}, " +
                           $"materials={(_config.SendMaterials ? (_config.SendMaterialsLogOnly ? "on (log only)" : "on") : "off")}, " +
                           $"material keep=[{string.Join(",", _matKeep.OrderBy(i => i))}], material chat={_config.SendMaterialsChat}, " +
                           $"materials on its own at {_config.SendMaterialsAtFreeSlots} free slot(s) or fewer{(_config.SendMaterialsAtFreeSlots <= 0 ? " (off)" : "")}, " +
@@ -666,8 +683,8 @@ namespace PouchResetKey
         // Offline test hooks, built only with the TEST symbol (-p:DefineConstants=TEST).
         internal static string TestArenaKey(int questIn, int questNow, Config cfg, bool remembered)
         {
-            var q = new HashSet<int>(cfg.ArenaKeyQuests ?? new());
-            string why = ArenaKeyWhy(questIn, questNow, q.Contains(questIn), remembered, out var brief);
+            var r = ParseQuestRanges(cfg.ArenaKeyBlockedQuests, out _);
+            string why = ArenaKeyWhy(questIn, questNow, !InRanges(r, questIn), remembered, out var brief);
             return why == null ? "-" : $"{why} | {brief}";
         }
         internal static int TestCount(long ud, int id) { int a = BoxCount(ud, Cat.Item, id), b = BoxCount(ud, Cat.Ammo, id); return a + b; }
@@ -707,7 +724,7 @@ namespace PouchResetKey
             if (arena)
             {
                 int questIn = OutingQuest(), questNow = QuestNow();
-                string arenaWhy = ArenaKeyWhy(questIn, questNow, _arenaKeyQuests.Contains(questIn), _snapOuting == _outingNo, out var arenaBrief);
+                string arenaWhy = ArenaKeyWhy(questIn, questNow, !InRanges(_arenaBlocked, questIn), _snapOuting == _outingNo, out var arenaBrief);
                 if (arenaWhy != null) { if (!quiet) Chat(NotNowText(arenaBrief)); Write($"{by}: arena stage {_stage}: {arenaWhy}, nothing done"); return null; }
             }
 
@@ -932,15 +949,34 @@ namespace PouchResetKey
             brief = null;
             return null;
         }
+        // "3001" or "3000-3999" (spaces allowed, the two ends in either order) -> (lo, hi); bad = the entries that could not
+        // be read. A null list reads as empty (the key then works in every arena quest).
+        internal static List<(int lo, int hi)> ParseQuestRanges(List<string> spec, out List<string> bad)
+        {
+            var res = new List<(int lo, int hi)>();
+            bad = new List<string>();
+            foreach (var raw in spec ?? new List<string>())
+            {
+                string e = (raw ?? "").Trim();
+                int dash = e.IndexOf('-', 1 < e.Length ? 1 : 0);
+                string a = dash > 0 ? e.Substring(0, dash).Trim() : e, b = dash > 0 ? e.Substring(dash + 1).Trim() : e;
+                if (int.TryParse(a, out int x) && int.TryParse(b, out int y) && x >= 0 && y >= 0)
+                    res.Add(x <= y ? (x, y) : (y, x));
+                else bad.Add($"\"{raw}\"");
+            }
+            return res;
+        }
+        internal static bool InRanges(List<(int lo, int hi)> r, int id) => r.Any(t => id >= t.lo && id <= t.hi);
+
         private string NotNowText(string brief) => (_config.MessageNotNow ?? "").Replace("{why}", brief ?? "");
         // Why the key does not work now in an arena, else null; brief = the short reason for MessageNotNow. questIn = the
         // quest entered in this outing (-1 = none), questNow = SharpPluginLoader's current quest, questAllowed = questIn
-        // is in ArenaKeyQuests, remembered = the start contents were remembered on the way into this outing.
+        // is not in ArenaKeyBlockedQuests, remembered = the start contents were remembered on the way into this outing.
         internal static string ArenaKeyWhy(int questIn, int questNow, bool questAllowed, bool remembered, out string brief)
         {
             brief = null;
             if (questIn < 0) { brief = "the quest has not started yet"; return "no quest entered in this outing yet"; }
-            if (!questAllowed) { brief = "only in Special Arena quests"; return $"quest {questIn} of this outing is not in ArenaKeyQuests"; }
+            if (!questAllowed) { brief = "a quest with fixed equipment"; return $"quest {questIn} of this outing is in ArenaKeyBlockedQuests"; }
             if (questNow >= 0 && questNow != questIn) { brief = "the quest is not known"; return $"the current quest {questNow} is not the quest {questIn} of this outing"; }
             if (!remembered) { brief = "the starting contents of this arena quest are not known"; return "the start contents were not remembered in this outing"; }
             return null;
@@ -1411,7 +1447,20 @@ namespace PouchResetKey
             if (_config == null || !_config.Enabled || !_memOk) return "the plugin is off or the exe is not build 421810";
             if (!_config.SendMaterials) return "SendMaterials is off";
             if (_matState != 1) return $"not usable ({_matOff})";
-            if (!_field.Contains(_stage) || _stage == 201 || _stage == 202) return $"stage {_stage} is not a field stage";
+            // 1.2.0: the arenas of ArenaKeyStages count too (only reached from Pickup All: the own check MatAuto stays in the
+            // field stages), for a quest entered in this outing that is not in ArenaKeyBlockedQuests
+            bool arenaStage = _stage == 201 || _stage == 202 || (!_field.Contains(_stage) && _arenaKey.Contains(_stage));
+            if (arenaStage)
+            {
+                if (!_arenaKey.Contains(_stage)) return $"stage {_stage} is not a field stage (an arena not in ArenaKeyStages)";
+                int questIn = OutingQuest();
+                if (questIn < 0) return $"arena stage {_stage}: no quest entered in this outing yet";
+                if (InRanges(_arenaBlocked, questIn)) return $"arena stage {_stage}: quest {questIn} is in ArenaKeyBlockedQuests";
+                if (quest >= 0 && quest != questIn) return $"arena stage {_stage}: the current quest {quest} is not the quest {questIn} of this outing";
+                // the game backs up the material pouch too for a fixed pouch and puts it back at the quest end
+                if (_fixedOuting == _outingNo) return $"arena stage {_stage}: a pouch backup was seen earlier in this outing";
+            }
+            else if (!_field.Contains(_stage)) return $"stage {_stage} is not a field stage";
             if (!Settled()) return "not settled yet (loading?)";
             long a = AreaPtr();
             if (a == 0 || !ReadInt(a + 0xD328, out var st) || st != _stage) return "the stage number changed";
@@ -1419,8 +1468,7 @@ namespace PouchResetKey
             if (_questOverOuting == _outingNo) return "a quest ended in this outing";
             string fixedQuest = FixedQuestWhy(quest, OutingQuest());
             if (fixedQuest != null) return fixedQuest;
-            string multi = MultiplayerWhy();
-            if (multi != null) return $"multiplayer ({multi})";
+            // 1.2.0: no multiplayer check here: Pickup All decides that (AutoSendMaterialsInMultiplayer); MatAuto checks it
             if (SaveBusy()) return "the game is writing the save data";
             if (ReadPtr(_exe + RvaUserDataGlobal) == 0 || ReadPtr(_exe + RvaGuiGlobal) == 0 || ReadPtr(_exe + RvaAreaGlobal) == 0 || !ItemDataReady())
                 return "the game objects GiveItem uses are not all there";
@@ -1490,7 +1538,7 @@ namespace PouchResetKey
         // Recorded also while the plugin is off.
         private void QuestOver(string what, int questId)
         {
-            if (_field.Contains(_realStage)) _questOverOuting = _outingNo;
+            if (_out.Contains(_realStage)) _questOverOuting = _outingNo;   // 1.2.0: the arenas too (materials may go there)
             Write($"quest {what} {questId} in stage {_realStage} (outing {_outingNo})");
         }
 

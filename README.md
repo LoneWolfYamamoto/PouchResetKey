@@ -1,4 +1,4 @@
-# Pouch Reset Key (PouchResetKey) 1.1.1
+# Pouch Reset Key (PouchResetKey) 1.2.0
 
 Press PageDown during a quest or expedition to put the item pouch and the ammo pouch back to what they held when you set out. Extra items go to the item box, and used-up items are refilled from it.
 
@@ -26,7 +26,7 @@ Press PageDown during a quest or expedition to put the item pouch and the ammo p
 - `PageDown`: puts the pouches back to the starting contents. A chat message shows the result (only you see it).
 - `Ctrl` + `PageDown`: remembers the current contents as the ones to go back to. If you change the pouch during a quest at the camp's item box or with an item loadout, `PageDown` still goes back to the departure contents unless you press this first. The remembered contents are used until you next set out.
 - The starting contents are remembered automatically during the loading screen when you go from a town, your room or similar into a field stage.
-- It works only in expedition and quest stages and in Special Arena quests (`ArenaKeyStages`, `ArenaKeyQuests`). In the Special Arena only the key works, not `Ctrl` + key, and only once the quest has started (about 3 seconds after the arena has loaded). It does not work in arena quests, challenge quests, the towns, the gathering hubs, your room or the training area.
+- It works only in expedition and quest stages and in arena quests that use your own equipment (`ArenaKeyStages`, `ArenaKeyBlockedQuests`). In the arena only the key works, not `Ctrl` + key, and only once the quest has started (about 3 seconds after the arena has loaded). It does not work in quests with fixed equipment such as arena quests and challenge quests, the towns, the gathering hubs, your room or the training area.
 - In quests that hand out a fixed pouch, and while the game is saving, the key does nothing (`MessageNotNow`).
 
 ## Settings
@@ -49,11 +49,11 @@ Press PageDown during a quest or expedition to put the item pouch and the ammo p
 | `MessageRemembered` | `"[Pouch] Remembered the current contents. The key now puts the pouch back to these."` | Message after `Ctrl` + key. |
 | `MessageNoSnapshot` | `"[Pouch] The starting contents are not remembered yet. Wait a moment and press again."` | Message when the key is pressed before the starting contents are remembered. |
 | `MessageNotHere` | `"[Pouch] Does not work here (only in quest and expedition areas)."` | Message when the key is pressed outside `FieldStages` and `ArenaKeyStages`. |
-| `MessageNotNow` | `"[Pouch] Does not work now ({why})."` | Message when the key is pressed in a quest that hands out a fixed pouch, or in an arena quest that is not in `ArenaKeyQuests`. `{why}` is a short reason in English. |
+| `MessageNotNow` | `"[Pouch] Does not work now ({why})."` | Message when the key is pressed in a quest that hands out a fixed pouch, or in an arena quest that is in `ArenaKeyBlockedQuests`. `{why}` is a short reason in English. |
 | `FieldStages` | `[101, 102, 103, 104, 105, 106, 107, 108, 109, 203, 403, 405, 406, 409, 411, 412, 413, 415, 416, 417]` | Stage numbers (from HunterPie's stage list) where the mod works: 101-105 the five regions, 106-107 the Great Ravine, 108 Hoarfrost Reach, 109 the Guiding Lands, 203 and 411 the siege areas, 403 Ley Line Corridor, 405 the Confluence, 406 the special Ancient Forest, 409 El Dorado, 412-413 Origin Isle, 415-416 Secluded Valley, 417 Castle Schrade. |
-| `ArenaKeyStages` | `[201, 202]` | Arena stage numbers where the key also works, only in the quests of `ArenaKeyQuests`. Stages that are also in `FieldStages` count as field stages. `[]` turns the key off in the arenas. |
-| `ArenaKeyQuests` | the 59 Special Arena quests | Quest numbers in which the key works in `ArenaKeyStages`: the Special Arena quests, which use your own equipment (331, 332, 333, 431, 432, 433, 434, 531, 532, 533, 534, 631-637, 731-738, 1131-1134, 1231-1238, 1331-1340, 1431-1435, 1632-1636, 51621). Do not add arena quests or challenge quests with fixed equipment. |
-| `SendMaterials` | `true` | Send all the materials in the material pouch that may go to the item box, with the game's own item function: when the material pouch is nearly full (`SendMaterialsAtFreeSlots`), and when Pickup All 1.1.0 or later asks (one of its pickups was refused because the material pouch has no free slot or the material is at its carry limit). Items appraised at the end of the quest, supply items, items the game keeps in the pouch and the items in `MaterialKeepIds` stay. Only in `FieldStages`; never in multiplayer, not after the quest has ended (until you next set out), not in quests that hand out a fixed pouch, and not while the game is saving. `false`: the material pouch is never touched. |
+| `ArenaKeyStages` | `[201, 202]` | Arena stage numbers where the key also works, in every quest that is not in `ArenaKeyBlockedQuests`. When PickupAll asks, materials are sent there too, with the same quest check. Stages that are also in `FieldStages` count as field stages. `[]` turns the key off in the arenas. |
+| `ArenaKeyBlockedQuests` | `["3000-3999", "63000-63999"]` | Quests in which the key never works in `ArenaKeyStages`, as quest numbers (`"3001"`) or ranges (`"3000-3999"`). The default holds the quests with fixed equipment: arena quests (3000 to 3999) and challenge quests and other fixed-equipment event quests (63000 to 63999). Their pouch may be handed out in town before departure, so keep them in the list. If an entry cannot be read, the key and the materials do nothing in the arenas. |
+| `SendMaterials` | `true` | Send all the materials in the material pouch that may go to the item box, with the game's own item function: when the material pouch is nearly full (`SendMaterialsAtFreeSlots`), and when Pickup All 1.1.0 or later asks (one of its pickups was refused because the material pouch has no free slot or the material is at its carry limit). Items appraised at the end of the quest, supply items, items the game keeps in the pouch and the items in `MaterialKeepIds` stay. Only in `FieldStages` (in `ArenaKeyStages` too when PickupAll asks, for a quest not in `ArenaKeyBlockedQuests`); on its own never in multiplayer (when PickupAll asks, in multiplayer too), not after the quest has ended (until you next set out), not in quests that hand out a fixed pouch, and not while the game is saving. `false`: the material pouch is never touched. |
 | `SendMaterialsAtFreeSlots` | `6` | Send the materials as soon as the material pouch (24 slots) has this many free slots or fewer, without Pickup All asking (0 to 24). Checked every 0.25 s. It waits while a menu locks the input, while the game's window to give up or replace an item is open or about to open, and for 2 s after a pickup by the game (by hand). When nothing could go, it waits 60 s unless another kind comes into the pouch. `0`: only when Pickup All asks. |
 | `SendMaterialsLogOnly` | `false` | `true` only works out what would be sent and writes it to the log (with `WriteLog` on); nothing in the game changes. |
 | `MaterialKeepIds` | `[494]` | Item numbers (the game's internal item ids) that always stay in the material pouch. 494 (Bazelgeuse Talon) is the only material used for crafting in the field. |
@@ -64,7 +64,7 @@ Press PageDown during a quest or expedition to put the item pouch and the ammo p
 ## Multiplayer
 
 - The mod works in multiplayer. It lets you refill your pouch from the item box even in the middle of a fight, which is an advantage the normal game does not give.
-- It changes only your own item pouch, ammo pouch, material pouch and item box. It does not read or change other players' data and sends nothing over the network. There is no setting that limits it to solo play. Materials are never sent to the box in multiplayer.
+- It changes only your own item pouch, ammo pouch, material pouch and item box. It does not read or change other players' data and sends nothing over the network. There is no setting that limits it to solo play. In multiplayer, materials are not sent on their own when the pouch fills up, only when Pickup All asks.
 
 ## Known issues
 
@@ -121,14 +121,14 @@ Source: https://github.com/LoneWolfYamamoto/PouchResetKey
 - 出発時になかった品と、出発時より増えた分はアイテムボックスへ送ります。
 - 使って減った品は、出発時の数までボックスから補充します。ボックスの在庫やポーチの空きが足りない分は補充できず、ボックスに入りきらない品はポーチに残します。
 - キーで戻すときは、素材ポーチ、支給品、ポーチから外せない品（通常弾 Lv1、接撃ビン、砥石、捕獲用ネット、装衣、オトモ道具など）には触りません。
-- 素材ポーチの空き枠が 6 つ以下になると、素材ポーチの送れる素材をまとめてアイテムボックスへ送ります。PickupAll がなくても動きます。PickupAll（1.1.0 以降）と一緒に使うと、素材ポーチに空き枠がないときや、拾う素材が所持数の上限で拾えないときにも送ります。クエストや探索の終わりにゲームがすることを、先にするだけです。
+- 素材ポーチの空き枠が 6 つ以下になると、素材ポーチの送れる素材をまとめてアイテムボックスへ送ります。PickupAll がなくても動きます。PickupAll（1.1.0 以降）と一緒に使うと、素材ポーチに空き枠がないときや、拾う素材が所持数の上限で拾えないときにも送ります。PickupAll に頼まれたときは、闘技場のクエスト（自分の装備で行くもの）とマルチプレイでも送ります。クエストや探索の終わりにゲームがすることを、先にするだけです。
 
 ### 使い方
 
 - `PageDown`：ポーチを出発時の中身に戻します。結果はチャットに表示します（自分にだけ見えます）。
 - `Ctrl` + `PageDown`：今の中身を戻し先として覚え直します。クエスト中にキャンプのボックスやアイテムマイセットでポーチを変えたときは、覚え直さないと、`PageDown` で出発時の中身に戻ります。覚え直した中身は、次の出発まで使います。
 - 出発時の中身は、拠点や自室などからフィールドへ移るロード中に自動で記録します。
-- 動くのは探索とクエストのステージと、特殊闘技場のクエストだけです。特殊闘技場では `PageDown` だけが効き、`Ctrl` + `PageDown` は効きません。闘技大会、チャレンジクエスト、拠点、集会エリア、自室、トレーニングエリアでは動きません。決まったポーチを渡すクエストでも、キーは効きません。
+- 動くのは探索とクエストのステージと、闘技場のクエスト（自分の装備で行くもの）だけです。闘技場では `PageDown` だけが効き、`Ctrl` + `PageDown` は効きません。闘技大会やチャレンジクエストなど装備の決まったクエスト（`ArenaKeyBlockedQuests`）、拠点、集会エリア、自室、トレーニングエリアでは動きません。決まったポーチを渡すクエストでも、キーは効きません。
 
 ### 主な設定
 
@@ -145,7 +145,7 @@ Source: https://github.com/LoneWolfYamamoto/PouchResetKey
 ### マルチプレイ
 
 - マルチプレイでも動きます。戦闘中でもボックスから補充できるので、通常のゲームより有利になります。
-- 触るのは自分のポーチとボックスだけで、ほかのプレイヤーのデータは読み書きせず、通信で何も送りません。ソロのときだけ動かす設定はありません。素材をボックスへ送る働きは、マルチプレイでは動きません。
+- 触るのは自分のポーチとボックスだけで、ほかのプレイヤーのデータは読み書きせず、通信で何も送りません。ソロのときだけ動かす設定はありません。空き枠を見て自分で素材を送る働きは、マルチプレイでは動きません。PickupAll に頼まれたときは、マルチプレイでも送ります。
 
 ### 注意点
 
@@ -156,6 +156,7 @@ Source: https://github.com/LoneWolfYamamoto/PouchResetKey
 
 ### おすすめの組み合わせ
 
+- ShinyDropsGalore（モンスターの光る落とし物を一度にたくさん落とす MOD）：PickupAll と 3 つ一緒に使うと、落ちた山を PickupAll が拾い、素材が所持数の上限になるとこの MOD がアイテムボックスへ送るので、そのまま拾い続けます。
 - PickupAll（採取ポイントや落とし物を自動で拾う MOD）：ポーチがいっぱいで拾えないとき、PickupAll がこの MOD に頼み、空きを作ってから拾います。両方入れれば、初期設定のまま連携します。
   - アイテムポーチがいっぱいのときは、戻せば空きができる場合だけ、ポーチを出発時の中身に戻します。
   - 素材ポーチに空き枠がないときや、拾う素材が所持数の上限のときも、素材ポーチの送れる素材をまとめてアイテムボックスへ送ります。クエストの終わりに鑑定するアイテム、支給品、ポーチから外せない品、`MaterialKeepIds` のアイテムは送りません。
