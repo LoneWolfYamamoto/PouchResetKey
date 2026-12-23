@@ -1,4 +1,4 @@
-// Pouch Reset Key (PouchResetKey) 1.2.0
+// Pouch Reset Key (PouchResetKey) 1.3.0
 // SharpPluginLoader 2.0.0 plugin for Monster Hunter: World Iceborne 15.23 (build 421810).
 //
 // One key (PageDown by default) puts the item pouch and the ammo pouch back to what they held when the hunter went
@@ -28,12 +28,53 @@
 // and only with start contents remembered on the way into this outing. The quest is known about 3 s after the arena
 // has loaded; before that the key says MessageNotNow. The materials go to the box there too when Pickup All asks
 // (1.2.0), with the same quest checks.
-// When the plugin is turned off and on again (ModMenu), the start contents are dropped: the key needs Ctrl + the key or
+// When the plugin is turned off and on again (the settings menu), the start contents are dropped: the key needs Ctrl + the key or
 // the next outing.
+//
+// The automatic put-back (AutoRestore, off by default; 1.3.0): the same put-back runs by itself when the hunter comes
+// home, that is when the stage number goes from a stage in AutoRestoreFrom (the field stages and the arenas) to one in
+// TownStages. So it runs after quests, expeditions and the Guiding Lands, but not on a camp change inside a map nor on
+// a walk between towns.
+//   - It goes back to the same contents as the key: those remembered on the way out (in the arenas too), or the ones
+//     remembered with Ctrl + the key during that outing.
+//   - It waits until the town has finished loading: no stage change, jump or area rebuild pending in sMhArea, every
+//     area of the stage initialized, the town flag set, the player object the same for SettleSeconds and the game
+//     not writing the save data; then AutoRestoreDelaySeconds more, and until a menu opened meanwhile is closed. It
+//     gives up after 90 s (plus those two settings; not counted while a menu is open). If the hunter moves on to
+//     another town first, it waits for that one; if an outing starts first, it is not done.
+//   - It does nothing after an outing in which the pouch was changed by something other than the hunter's own use,
+//     as far as these checks see it (supply items and the items the game keeps in the pouch are never compared):
+//       a. on the way out: the start contents differ from the pouch in town just before leaving (that copy is kept
+//          from OnQuestDepart on, or from the last frame before the stage change on an expedition);
+//       b. in the arenas (stages in AutoRestoreFrom but not in FieldStages): 4 or more item kinds changed in one frame;
+//       c. on the way home: the pouch in town differs from the pouch at the last frame before OnQuestLeave (when the
+//          stage change comes within 3 s of it), else at the last frame before the stage change. So a pouch given back
+//          by the game or by another mod when the quest is left, or during the trip home, counts as a change.
+//   - It does nothing after a quest with a fixed pouch or fixed equipment (the same quests, byte and
+//     ArenaKeyBlockedQuests as for the key), when the start contents of this outing were not remembered, when it was
+//     turned on in the middle of the outing (unless Ctrl + the key was used in it), and, with
+//     AutoRestoreAfterExpeditions off, after an outing in which no quest was entered.
+//   - A put-back that is not done says so in one chat line (MessageAutoNotDone, or MessageAutoNotDoneOut when the
+//     hunter is already out again), except for the reasons chosen in the config and when the pouch already holds the
+//     start contents. AutoRestoreChat "Off" hides it.
+//   - AutoRestoreLogOnly: it only works out what it would do, on a copy of the pouches and the box; nothing in the
+//     game changes.
+//
+// Room for pickups (MakeRoomForPickups, off by default; 1.3.0): before a full item pouch refuses a pickup or opens the
+// game's window to give up an item, what was picked up in this outing goes to the item box.
+//   - Only what was picked up: counts that grew in the field while no menu locked the input, with nothing else in the
+//     pouch used up at the same time (crafting) and without the item box losing them (taken out at a camp). Crafted
+//     items, items taken from the box and everything of the start contents stay. Nothing is refilled.
+//   - When the item pouch has MakeRoomAtFreeSlots free slots or fewer: the picked-up kinds that were not in the
+//     starting contents (each frees a slot). When a kind is near its carry limit (a fifth of the limit or less is
+//     left): what was picked up of that kind, down to the start count (not with SendExtras off).
+//   - Checked every 0.25 s in FieldStages, with the waits and checks of the materials below. The count of the item in
+//     the pouch and in the box together must be the same before and after; if not, it stops until the game is restarted.
 //
 // Materials to the box (SendMaterials, on by default):
 //   - The materials of the material pouch go to the material section of the item box (a) on their own, as soon as
-//     the material pouch has SendMaterialsAtFreeSlots free slots or fewer (6 by default; 0 = never on its own), and
+//     the material pouch has SendMaterialsAtFreeSlots free slots or fewer (6 by default; 0 = never on its own) or a
+//     material that may go is near its carry limit (a fifth of the limit or less is left; 1.3.0), and
 //     (b) when Pickup All asks (ApiSendMaterials, after one of its pickups was refused because the material pouch has
 //     no free slot or the material is at its carry limit). The game does exactly this itself at the end of a quest or
 //     an expedition, so this only does it earlier. Abandoning the quest takes the box back to how it was at departure,
@@ -50,11 +91,10 @@
 //     supply items, items the game keeps in the pouch and other special items (item data flags 0x1, 0x2, 0x20,
 //     0x2000), the ids in MaterialKeepIds (494 Bazelgeuse Talon by default), an id that is in more than one slot, and
 //     items whose data cannot be read.
-//   - (a) only in FieldStages and never in multiplayer (another hunter in the stage or another member in the quest
-//     session). (b) also in the arenas of ArenaKeyStages for a quest that is not in ArenaKeyBlockedQuests, and also in
-//     multiplayer (Pickup All decides that with its AutoSendMaterialsInMultiplayer). Both: after the hunter has
-//     settled, with no stage change pending, not while
-//     the game is writing the save data, when the save data checks pass, when no quest ended in this outing, not in
+//   - (a) only in FieldStages. (b) also in the arenas of ArenaKeyStages for a quest that is not in
+//     ArenaKeyBlockedQuests. Both work the same alone and in multiplayer (1.2.1): after the hunter has settled, with
+//     no stage change pending, not while the game is writing the save data, when the save data checks pass, when no
+//     quest ended in this outing, not in
 //     the quests that hand out a fixed pouch (50910, 66851, 66852) and not while the game holds a copy of the pouches
 //     to give back at the end of the quest.
 //   - Before the first use the plugin checks the exe build, that the GiveItem byte pattern has exactly one hit at its
@@ -87,7 +127,7 @@
 //   key may work in).
 //
 // The start contents are remembered SettleSeconds after the stage number (sMhArea+0xD328) changed from a stage
-// outside FieldStages and ArenaKeyStages to one inside them. The game writes that number at the start of the stage change, so this is about 2 s into the
+// outside FieldStages, ArenaKeyStages and AutoRestoreFrom to one inside them. The game writes that number at the start of the stage change, so this is about 2 s into the
 // loading screen, not after the hunter appears; the pouch does not change during the load, so the contents are the
 // departure pouch either way.
 // It works only in the stages listed in FieldStages (the regions, the Guiding Lands and the special quest maps; not the
@@ -102,11 +142,11 @@
 // Save data layout (offsets from the cUserData object of the current save slot, build 421810): item pouch +0x38080
 // (24 slots), ammo pouch +0x38200 (16 slots), item box sections: item +0x38A08 (200), ammo +0x39688 (200), material
 // +0x3A308 (1250), misc +0x3F128 (500), material pouch +0x38380 (24). Every slot is 16 bytes (vtable, id, count). The
-// reset (the key and ApiResetNow) uses only the item and ammo sections of the box.
+// reset (the key, the automatic put-back and ApiResetNow) uses only the item and ammo sections of the box.
 // Safety: the save data pointer is checked (save slot 0-2, cUserData size from the game's type information, non-zero
 // base) and every section that is used is read with ReadProcessMemory and checked before anything is touched. Writes
-// happen only on the key press (in this plugin's OnUpdate) or when Pickup All calls ApiResetNow (from its own update),
-// so always on the game thread; only for Id and Count (never the vtable), and only if the exe is build 421810 (PE
+// happen only on the key press, in the automatic put-back and in the room for pickups (all in this plugin's OnUpdate) or
+// when Pickup All calls ApiResetNow (from its own update), so always on the game thread; only for Id and Count (never the vtable), and only if the exe is build 421810 (PE
 // timestamp 0x66D13CB6). A box slot that is not in a normal state is never written.
 // The material pouch and the material section of the box are never written directly: only the game's GiveItem
 // changes them, called from this plugin's OnUpdate (a) or from ApiSendMaterials (Pickup All's update), so always on
@@ -174,6 +214,46 @@ namespace PouchResetKey
         // fixed-equipment event quests (63000-63999). Their pouch may be handed out in town before departure, so keep
         // them here. An entry that cannot be read turns the key and the materials off in the arenas.
         public List<string> ArenaKeyBlockedQuests { get; set; } = new() { "3000-3999", "63000-63999" };
+        // ---- the automatic put-back when coming home (1.3.0) ----
+        // Put the pouches back by themselves when the hunter comes home to a town from a quest, an expedition or the
+        // Guiding Lands, as the key does (Refill, SendExtras and Ammo apply here too). false = only the key.
+        public bool AutoRestore { get; set; } = false;
+        // Only work out what the automatic put-back would do and write it to the own log (WriteLog); the pouch and the box
+        // are not changed.
+        public bool AutoRestoreLogOnly { get; set; } = false;
+        // Stage numbers to come home from: the FieldStages without 411 (stage lists disagree about what it is), and the
+        // arenas 201 and 202.
+        public List<int> AutoRestoreFrom { get; set; } = new() { 101, 102, 103, 104, 105, 106, 107, 108, 109, 201, 202, 203, 403, 405, 406, 409, 412, 413, 415, 416, 417 };
+        // Also after expeditions and the Guiding Lands (outings in which the game started no quest).
+        public bool AutoRestoreAfterExpeditions { get; set; } = true;
+        // Stage numbers taken as home: 301 Astera, 302 Astera Gathering Hub, 303 Research Base, 305 Seliana,
+        // 306 Seliana Gathering Hub.
+        public List<int> TownStages { get; set; } = new() { 301, 302, 303, 305, 306 };
+        // Seconds to wait once the town is ready (loaded, the hunter there for SettleSeconds) before the put-back (0 to 30).
+        public float AutoRestoreDelaySeconds { get; set; } = 1.0f;
+        // Chat after the automatic put-back: "Changes" = when something moved, could not be refilled or was not done,
+        // "Short" = only when something could not be refilled, did not fit in the box or was not done, "Off" = never.
+        // (Chat is for the key only.)
+        public string AutoRestoreChat { get; set; } = "Changes";
+        // Chat text of the automatic put-back; {stored} and {taken} as in MessageDone.
+        public string MessageAuto { get; set; } = "[Pouch] Back home, pouch put back: {stored} kinds to the box, {taken} kinds from the box.";
+        // Chat text when the automatic put-back of an outing is not done; {why} is a short reason in English.
+        public string MessageAutoNotDone { get; set; } = "[Pouch] Back home, the pouch was NOT put back ({why}). Apply an item loadout if you need to.";
+        // The same when the hunter is already out again (the new outing started from the pouch that was not put back);
+        // {key} is the Key setting.
+        public string MessageAutoNotDoneOut { get; set; } = "[Pouch] The pouch was NOT put back after the last outing ({why}); this outing starts from it. After applying an item loadout, press Ctrl+{key} to remember it.";
+
+        // ---- room for pickups (1.3.0) ----
+        // Send items picked up in this outing from the item pouch to the item box before the pouch is full, so that a
+        // pickup by hand finds room. false = the game's own behavior (or Pickup All asking for a reset).
+        public bool MakeRoomForPickups { get; set; } = false;
+        // Send the picked-up kinds that were not in the starting contents as soon as the item pouch (24 slots) has this
+        // many free slots or fewer (0 to 24; one pickup can fill 2 slots when the game crafts from it).
+        public int MakeRoomAtFreeSlots { get; set; } = 3;
+        // One chat line when something was sent, and its text; {kinds} is replaced with the number of item kinds.
+        public bool MakeRoomChat { get; set; } = true;
+        public string MessageMadeRoom { get; set; } = "[Pouch] Room for more: {kinds} kinds of picked-up items to the box.";
+
         // Write what the plugin does to its own log file (nativePC\plugins\CSharp\PouchResetKey\logs\, a new file at every
         // game start). false = no log file and no logs folder; only the "loaded" line, warnings and errors go to the
         // SharpPluginLoader log.
@@ -185,8 +265,8 @@ namespace PouchResetKey
         // because the material pouch has no free slot or the material is at its carry limit). The game does the same
         // itself at the end of the quest or expedition. false = the material pouch is never touched.
         public bool SendMaterials { get; set; } = true;
-        // Send on its own as soon as the material pouch (24 slots) has this many free slots or fewer (checked every
-        // 0.25 s in FieldStages, never in multiplayer, never while the game's window to give up or replace an item is
+        // Send on its own as soon as the material pouch (24 slots) has this many free slots or fewer, or a material that may
+        // go is near its carry limit (checked every 0.25 s in FieldStages, never while the game's window to give up or replace an item is
         // open, while a menu locks the input, or within 2 s of the game's own pickup). 6 leaves room for two gathers of
         // 3 kinds between two checks. 0 = only when Pickup All asks. From 0 to 24.
         public int SendMaterialsAtFreeSlots { get; set; } = 6;
@@ -208,15 +288,20 @@ namespace PouchResetKey
     {
         public string Name => "PouchResetKey";
         public string Author => "LoneWolfYamamoto";
-        private const string Ver = "1.2.0";
+        private const string Ver = "1.3.0";
 
         // (The optional menu mod ModMenu reads _config by reflection; keep the name.)
         private Config _config;
         private HashSet<int> _field = new();
         // The arenas where the key works (ArenaKeyStages without FieldStages) and the stages where the start contents are
-        // remembered (FieldStages and those arenas).
+        // remembered (FieldStages, those arenas and AutoRestoreFrom).
         private HashSet<int> _arenaKey = new(), _out = new();
-        // ArenaKeyBlockedQuests read (lo, hi), and the entries that could not be read
+        // Stages to come home from and home stages, for the automatic put-back. (_out holds AutoRestoreFrom too.)
+        private HashSet<int> _from = new(), _town = new();
+        internal enum AutoChat { Changes, Short, Off }
+        private AutoChat _autoChat = AutoChat.Changes;
+        // ArenaKeyBlockedQuests read (lo, hi), and the entries that could not be read (_arenaListBad: some, or no list)
+        private bool _arenaListBad;
         private List<(int lo, int hi)> _arenaBlocked = new();
         private List<string> _arenaBlockedBad = new();
         private int _vk;
@@ -225,6 +310,8 @@ namespace PouchResetKey
         // ---------- save data layout (offsets from the cUserData instance) ----------
         private const long ItemPouchOff = 0x38080, AmmoPouchOff = 0x38200;
         private const int ItemPouchSlots = 24, AmmoPouchSlots = 16; // the game shows 24 items and 16 ammo/coatings
+        // The two pouches lie one after the other: 40 slots of 16 bytes from the item pouch on.
+        private const int PouchBytes = (ItemPouchSlots + AmmoPouchSlots) * 16;
 
         private enum Cat { Item, Ammo, Material, Misc }
         // Item box sections: offset and number of slots.
@@ -236,6 +323,8 @@ namespace PouchResetKey
             _ => (0x3F128, 500),
         };
         private const int BoxMax = 9999;
+        // From the item pouch to the end of the ammo section of the box, for the log-only put-back on a copy.
+        private static readonly int RegionBytes = (int)(BoxOf(Cat.Ammo).off + BoxOf(Cat.Ammo).n * 16L - ItemPouchOff);
 
         // Supply items (flag 0x2 in the game's item data): First-aid Med, the EZ items, the knives, Ballista and
         // Cannon Ammo, One-shot Binder, EZ Dust of Life, Dragonrazer Fuel Cell, Snowball, Green/Red/Mixed Herb.
@@ -322,6 +411,7 @@ namespace PouchResetKey
         }
         private static bool ReadInt(long addr, out int v) { v = 0; var b = new byte[4]; if (!TryRead(addr, b)) return false; v = BitConverter.ToInt32(b, 0); return true; }
         private static long ReadPtr(long addr) { var b = new byte[8]; return TryRead(addr, b) ? BitConverter.ToInt64(b, 0) : 0; }
+        private static bool ReadLong(long addr, out long v) { v = 0; var b = new byte[8]; if (!TryRead(addr, b)) return false; v = BitConverter.ToInt64(b, 0); return true; }
         private static bool ReadByte(long addr, out byte v) { v = 0; var b = new byte[1]; if (!TryRead(addr, b)) return false; v = b[0]; return true; }
 
         // The current cUserData: save slot 0-2, cUserData size from the game's type information, non-zero base.
@@ -390,6 +480,7 @@ namespace PouchResetKey
         }
 
         private static unsafe Span<Item> PouchSpan(long ud, long off, int n) => new Span<Item>((void*)(ud + off), n);
+        private static Item[] Slots(byte[] buf, int firstSlot, int n) => MemoryMarshal.Cast<byte, Item>(buf.AsSpan(firstSlot * 16, n * 16)).ToArray();
 
         // ---------- keys ----------
         [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int vKey);
@@ -420,6 +511,16 @@ namespace PouchResetKey
             if (s.StartsWith("NumPad", StringComparison.OrdinalIgnoreCase) && s.Length == 7 && AsciiDigit(s[6])) return 0x60 + (s[6] - '0');
             if (s.Length == 1 && ((s[0] >= 'A' && s[0] <= 'Z') || (s[0] >= 'a' && s[0] <= 'z') || AsciiDigit(s[0]))) return char.ToUpperInvariant(s[0]);
             return 0;
+        }
+
+        // "Changes", "Short" or "Off" (any case); null when the name is not known.
+        private static AutoChat? ParseAutoChat(string s)
+        {
+            s = (s ?? "").Trim();
+            if (s.Equals("Changes", StringComparison.OrdinalIgnoreCase)) return AutoChat.Changes;
+            if (s.Equals("Short", StringComparison.OrdinalIgnoreCase)) return AutoChat.Short;
+            if (s.Equals("Off", StringComparison.OrdinalIgnoreCase)) return AutoChat.Off;
+            return null;
         }
 
         // ---------- own log (only when WriteLog is on) ----------
@@ -458,8 +559,11 @@ namespace PouchResetKey
 
         public PluginData Initialize() => new PluginData();
 
+        public void OnImGuiFreeRender() => EmbeddedModMenu.EmbeddedMenu.Draw();
+
         public void OnLoad()
         {
+            EmbeddedModMenu.EmbeddedMenu.Attach(this);
             try
             {
                 bool readOk = true;
@@ -486,22 +590,15 @@ namespace PouchResetKey
                 }
                 _cfgGuard = new ConfigGuard(BeforeConfigUnload);
                 if (_config.WriteLog) OpenLog();
-                _field = new HashSet<int>(_config.FieldStages ?? new());
-                _arenaKey = new HashSet<int>(_config.ArenaKeyStages ?? new());
-                _arenaKey.ExceptWith(_field);
-                _arenaBlocked = ParseQuestRanges(_config.ArenaKeyBlockedQuests, out _arenaBlockedBad);
-                // fail closed: a list that is null or has an entry that cannot be read turns the arenas off (a quest with
-                // a fixed pouch must never be let through by a typo)
-                if (_config.ArenaKeyBlockedQuests == null || _arenaBlockedBad.Count > 0)
-                {
-                    if (_arenaKey.Count > 0)
-                        Log.Warn($"[PouchResetKey] ArenaKeyBlockedQuests {(_config.ArenaKeyBlockedQuests == null ? "is null" : "has entries that cannot be read: " + string.Join(",", _arenaBlockedBad))}; the key and the materials do nothing in the arenas");
-                    _arenaKey.Clear();
-                }
-                _out = new HashSet<int>(_field);
-                _out.UnionWith(_arenaKey);
+                SetStages();
+                if (_arenaListBad && (_config.ArenaKeyStages?.Count ?? 0) > 0)
+                    Log.Warn($"[PouchResetKey] ArenaKeyBlockedQuests {(_config.ArenaKeyBlockedQuests == null ? "is null" : "has entries that cannot be read: " + string.Join(",", _arenaBlockedBad))}; the key, the materials and the automatic put-back do nothing in the arenas");
                 _vk = ParseKey(_config.Key);
                 if (_config.SettleSeconds < 0.5f) _config.SettleSeconds = 0.5f;
+                if (!(_config.AutoRestoreDelaySeconds >= 0f)) _config.AutoRestoreDelaySeconds = 0f;
+                if (_config.AutoRestoreDelaySeconds > 30f) _config.AutoRestoreDelaySeconds = 30f;
+                var chat = ParseAutoChat(_config.AutoRestoreChat);
+                _autoChat = chat ?? AutoChat.Changes;
                 // materials to the box: ids above 0 only; no list in the file = the default list
                 _matKeep = new HashSet<int>((_config.MaterialKeepIds ?? new List<int> { 494 }).Where(i => i > 0));
 
@@ -516,6 +613,9 @@ namespace PouchResetKey
                           $"ammo={_config.Ammo}, settle={_config.SettleSeconds:0.0}s, fields={string.Join(",", _field)}, " +
                           $"arena key={(_arenaKey.Count == 0 ? "off" : string.Join(",", _arenaKey) + (_arenaBlocked.Count == 0 ? " (every quest)" : $" (not in {string.Join(",", _arenaBlocked.Select(t => t.lo == t.hi ? $"{t.lo}" : $"{t.lo}-{t.hi}"))})"))}" +
                           $"{(_arenaBlockedBad.Count == 0 ? "" : $", ArenaKeyBlockedQuests entries skipped: {string.Join(",", _arenaBlockedBad)}")}, " +
+                          $"auto={_config.AutoRestore}{(_config.AutoRestoreLogOnly ? " (log only)" : "")}, auto from={string.Join(",", _from)}, " +
+                          $"towns={string.Join(",", _town)}, expeditions={_config.AutoRestoreAfterExpeditions}, auto delay={_config.AutoRestoreDelaySeconds:0.0}s, auto chat={_autoChat}, " +
+                          $"room for pickups={_config.MakeRoomForPickups} (at {_config.MakeRoomAtFreeSlots} free slot(s) or fewer), " +
                           $"materials={(_config.SendMaterials ? (_config.SendMaterialsLogOnly ? "on (log only)" : "on") : "off")}, " +
                           $"material keep=[{string.Join(",", _matKeep.OrderBy(i => i))}], material chat={_config.SendMaterialsChat}, " +
                           $"materials on its own at {_config.SendMaterialsAtFreeSlots} free slot(s) or fewer{(_config.SendMaterialsAtFreeSlots <= 0 ? " (off)" : "")}, " +
@@ -524,8 +624,18 @@ namespace PouchResetKey
                 Write(msg);
                 if (_vk == 0)
                 {
-                    Log.Warn($"[PouchResetKey] the key '{_config.Key}' is not known: the key and the Pickup All reset entry points do nothing (ApiSendMaterials still works)");
-                    Write($"the key '{_config.Key}' is not known: the key and the Pickup All reset entry points do nothing (ApiSendMaterials still works)");
+                    Log.Warn($"[PouchResetKey] the key '{_config.Key}' is not known: the key and the Pickup All reset entry points do nothing (the rest still works)");
+                    Write($"the key '{_config.Key}' is not known: the key and the Pickup All reset entry points do nothing (the rest still works)");
+                }
+                if (chat == null)
+                {
+                    Log.Warn($"[PouchResetKey] AutoRestoreChat '{_config.AutoRestoreChat}' is not known (Changes, Short or Off), using Changes");
+                    Write($"AutoRestoreChat '{_config.AutoRestoreChat}' is not known, using Changes");
+                }
+                if (_config.AutoRestore && _town.Count == 0)
+                {
+                    Log.Warn("[PouchResetKey] TownStages is empty, the automatic put-back never runs");
+                    Write("TownStages is empty, the automatic put-back never runs");
                 }
                 _live = this;   // for the Pickup All entry points
             }
@@ -534,6 +644,24 @@ namespace PouchResetKey
                 _memOk = false;
                 try { Log.Error($"[PouchResetKey] load failed, the plugin does nothing: {e.GetType().Name}: {e.Message}"); } catch { }
             }
+        }
+
+        private void SetStages()
+        {
+            _field = new HashSet<int>(_config.FieldStages ?? new());
+            _arenaKey = new HashSet<int>(_config.ArenaKeyStages ?? new());
+            _arenaKey.ExceptWith(_field);
+            _arenaBlocked = ParseQuestRanges(_config.ArenaKeyBlockedQuests, out _arenaBlockedBad);
+            // fail closed: a list that is null or has an entry that cannot be read turns the arenas off (a quest with
+            // a fixed pouch must never be let through by a typo)
+            _arenaListBad = _config.ArenaKeyBlockedQuests == null || _arenaBlockedBad.Count > 0;
+            if (_arenaListBad) _arenaKey.Clear();
+            _from = new HashSet<int>(_config.AutoRestoreFrom ?? new());
+            _out = new HashSet<int>(_field);
+            _out.UnionWith(_arenaKey);
+            _out.UnionWith(_from);
+            _town = new HashSet<int>(_config.TownStages ?? new());
+            _town.ExceptWith(_out);   // a stage is either out or home
         }
 
         // SharpPluginLoader saves the cached config typed as IConfig when it unloads the plugin (Name and Version only).
@@ -569,6 +697,7 @@ namespace PouchResetKey
 
         public void OnUnload()
         {
+            EmbeddedModMenu.EmbeddedMenu.Detach();
             try { _cfgGuard?.Dispose(); } catch { }
             if (_live == this) _live = null;   // for the Pickup All entry points
             try { Write("unload"); _w?.Dispose(); } catch { }
@@ -596,6 +725,7 @@ namespace PouchResetKey
             _ammoSnap = PouchSpan(u, AmmoPouchOff, AmmoPouchSlots).ToArray();
             _snapWhy = why;
             _snapOuting = _outingNo;
+            _gathered.Clear(); _gatherWait.Clear();
             Write($"SNAPSHOT ({why}, outing {_outingNo}, quest {QuestNow()}) items:{Describe(_itemSnap)}");
             Write($"SNAPSHOT ({why}) ammo:{Describe(_ammoSnap)}");
             return true;
@@ -679,33 +809,79 @@ namespace PouchResetKey
             }
         }
 
-#if TEST
-        // Offline test hooks, built only with the TEST symbol (-p:DefineConstants=TEST).
-        internal static string TestArenaKey(int questIn, int questNow, Config cfg, bool remembered)
+        // Both pouches back to the snapshot (the ammo pouch only with Ammo on). tag goes before the pouch names in the log.
+        private Result ResetBoth(long ud, Span<Item> items, Span<Item> ammo, string tag)
         {
-            var r = ParseQuestRanges(cfg.ArenaKeyBlockedQuests, out _);
-            string why = ArenaKeyWhy(questIn, questNow, !InRanges(r, questIn), remembered, out var brief);
-            return why == null ? "-" : $"{why} | {brief}";
-        }
-        internal static int TestCount(long ud, int id) { int a = BoxCount(ud, Cat.Item, id), b = BoxCount(ud, Cat.Ammo, id); return a + b; }
-        internal string TestReset(long ud, Item[] pouch, Item[] snap, Config cfg)
-        {
-            _config = cfg;
-            _refillNow = cfg.Refill;
+            _refillNow = _config.Refill;
             var r = new Result { Stored = new(), Taken = new(), Short = new(), Kept = new() };
-            ResetPouch(ud, pouch.AsSpan(), snap, "item", Cat.Item, ref r);
-            return $"stored {r.Stored.Count} taken {r.Taken.Count} short [{string.Join(",", r.Short)}] kept [{string.Join(",", r.Kept)}]";
+            ResetPouch(ud, items, _itemSnap, tag + "item", Cat.Item, ref r);
+            if (_config.Ammo && _ammoSnap != null) ResetPouch(ud, ammo, _ammoSnap, tag + "ammo", Cat.Ammo, ref r);
+            return r;
         }
-        internal string TestResetIn(long ud, Item[] pouch, Item[] snap, Config cfg, bool ammo)
+
+        private static string ResultText(Result r) => $"stored {r.Stored.Count} kinds, taken {r.Taken.Count}, short [{string.Join(",", r.Short)}], kept [{string.Join(",", r.Kept)}]";
+        private static bool Nothing(Result r) => r.Stored.Count == 0 && r.Taken.Count == 0 && r.Short.Count == 0 && r.Kept.Count == 0;
+        // head with {stored} and {taken} filled in, then MessageShort and MessageKept when they apply.
+        private string Compose(string head, Result r)
         {
-            _config = cfg;
-            _refillNow = cfg.Refill;
-            var r = new Result { Stored = new(), Taken = new(), Short = new(), Kept = new() };
-            ResetPouch(ud, pouch.AsSpan(), snap, ammo ? "ammo" : "item", ammo ? Cat.Ammo : Cat.Item, ref r);
-            return $"stored [{string.Join(",", r.Stored.OrderBy(x => x))}] taken [{string.Join(",", r.Taken.OrderBy(x => x))}] short [{string.Join(",", r.Short.OrderBy(x => x))}] kept [{string.Join(",", r.Kept.OrderBy(x => x))}]";
+            var text = (head ?? "").Replace("{stored}", r.Stored.Count.ToString()).Replace("{taken}", r.Taken.Count.ToString());
+            if (r.Short.Count > 0) text += (_config.MessageShort ?? "").Replace("{short}", r.Short.Count.ToString());
+            if (r.Kept.Count > 0) text += (_config.MessageKept ?? "").Replace("{kept}", r.Kept.Count.ToString());
+            return text;
         }
-        internal static int TestParseKey(string s) => ParseKey(s);
-#endif
+
+        // Works the put-back out on a copy (region: RegionBytes from the item pouch on), so nothing in the game changes.
+        private Result Simulate(byte[] region, out Item[] items, out Item[] ammo)
+        {
+            IntPtr mem = Marshal.AllocHGlobal(region.Length);
+            try
+            {
+                Marshal.Copy(region, 0, mem, region.Length);
+                long copy = (long)mem - ItemPouchOff;
+                var it = PouchSpan(copy, ItemPouchOff, ItemPouchSlots);
+                var am = PouchSpan(copy, AmmoPouchOff, AmmoPouchSlots);
+                var r = ResetBoth(copy, it, am, "copy ");
+                items = it.ToArray();
+                ammo = am.ToArray();
+                return r;
+            }
+            finally { Marshal.FreeHGlobal(mem); }
+        }
+
+        // Count of every item id in a pouch, without the items the reset never moves.
+        private static Dictionary<int, int> Totals(ReadOnlySpan<Item> s)
+        {
+            var d = new Dictionary<int, int>();
+            foreach (var it in s)
+            {
+                if (it.Id <= 0 || it.Count <= 0 || Untouchable(it.Id)) continue;
+                d[it.Id] = (d.TryGetValue(it.Id, out var c) ? c : 0) + it.Count;
+            }
+            return d;
+        }
+        private static void Diff(ReadOnlySpan<Item> a, ReadOnlySpan<Item> b, string name, StringBuilder sb, ref int all)
+        {
+            var x = Totals(a);
+            var y = Totals(b);
+            foreach (var id in x.Keys.Union(y.Keys).OrderBy(k => k))
+            {
+                int p = x.TryGetValue(id, out var v1) ? v1 : 0, q = y.TryGetValue(id, out var v2) ? v2 : 0;
+                if (p == q) continue;
+                if (all++ < 8) sb.Append($" {name} {id}: {p}->{q}");
+            }
+        }
+        // "" when the pouches a and b hold the same count of every item the reset moves, else the first differences;
+        // kinds = the number of item ids whose count differs.
+        private static string PouchChange(Item[] aItems, Item[] aAmmo, Item[] bItems, Item[] bAmmo, out int kinds)
+        {
+            var sb = new StringBuilder();
+            int all = 0;
+            Diff(aItems, bItems, "item", sb, ref all);
+            Diff(aAmmo, bAmmo, "ammo", sb, ref all);
+            if (all > 8) sb.Append($" (and {all - 8} more)");
+            kinds = all;
+            return sb.ToString().Trim();
+        }
 
         private bool _refillNow = true;
 
@@ -728,30 +904,23 @@ namespace PouchResetKey
                 if (arenaWhy != null) { if (!quiet) Chat(NotNowText(arenaBrief)); Write($"{by}: arena stage {_stage}: {arenaWhy}, nothing done"); return null; }
             }
 
-            _refillNow = _config.Refill;
             var items = PouchSpan(u, ItemPouchOff, ItemPouchSlots);
             var ammo = PouchSpan(u, AmmoPouchOff, AmmoPouchSlots);
             Write($"RESET by {by} (snapshot from {_snapWhy}), stage {_stage}, action {ActionText()}");
             Write($"before items:{Describe(items)}");
             Write($"before ammo:{Describe(ammo)}");
-            var r = new Result { Stored = new(), Taken = new(), Short = new(), Kept = new() };
-            ResetPouch(u, items, _itemSnap, "item", Cat.Item, ref r);
-            if (_config.Ammo && _ammoSnap != null) ResetPouch(u, ammo, _ammoSnap, "ammo", Cat.Ammo, ref r);
+            var r = ResetBoth(u, items, ammo, "");
             Write($"after items:{Describe(items)}");
             Write($"after ammo:{Describe(ammo)}");
-            string result = $"stored {r.Stored.Count} kinds, taken {r.Taken.Count}, short [{string.Join(",", r.Short)}], kept [{string.Join(",", r.Kept)}]";
+            OwnPouchWrite();
+            _gathered.Clear(); _gatherWait.Clear();   // the pouch is as at the start again
+            string result = ResultText(r);
             Write(result);
 
             if (!quiet)
             {
-                if (r.Stored.Count == 0 && r.Taken.Count == 0 && r.Short.Count == 0 && r.Kept.Count == 0) Chat(_config.MessageSame);
-                else
-                {
-                    var text = (_config.MessageDone ?? "").Replace("{stored}", r.Stored.Count.ToString()).Replace("{taken}", r.Taken.Count.ToString());
-                    if (r.Short.Count > 0) text += (_config.MessageShort ?? "").Replace("{short}", r.Short.Count.ToString());
-                    if (r.Kept.Count > 0) text += (_config.MessageKept ?? "").Replace("{kept}", r.Kept.Count.ToString());
-                    Chat(text);
-                }
+                if (Nothing(r)) Chat(_config.MessageSame);
+                else Chat(Compose(_config.MessageDone, r));
             }
             return result;
         }
@@ -856,8 +1025,6 @@ namespace PouchResetKey
         // Globals that GiveItem and the pouch kind function use without a check; they must be set before a call. The pouch
         // branch also uses sPlayer (exe+0x500ECA0) without a check; Settled() requires the main player, which covers it.
         private const long RvaUserDataGlobal = 0x5013950, RvaGuiGlobal = 0x51C4640, RvaAreaGlobal = 0x51C42B8;
-        // sPlayer (the hunters in the stage) and the network object (the quest session), for the multiplayer check.
-        private const long RvaPlayerMgr = 0x500ECA0, RvaNet = 0x51C46B8;
         private const string GiveItemPattern = "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 20 49 8B F9 41 8B E8 8B F2 8B D9 81 F9 ?? ?? ?? ??";
         private static readonly byte[] PouchKindStart = { 0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x8B, 0xD9, 0x85, 0xC9, 0x74, 0x30, 0x83, 0xF9, 0xFF, 0x74, 0x2B, 0x48, 0x8B, 0x0D, 0xD8, 0xA9, 0x77, 0x03 };
         // cUserData +0x2691A0: a byte the game sets while it holds a copy of the pouches to give back at the end of the
@@ -925,30 +1092,39 @@ namespace PouchResetKey
         }
         // The outing in which the pouch backup byte was seen non-zero in a stage of _out (-1 = none): the key, Ctrl + the key
         // and the Pickup All reset stay off for the rest of it (the game may give the own pouch back while the hunter is
-        // still there, and the start contents may be the handed-out pouch).
+        // still there, and the start contents may be the handed-out pouch), and no automatic put-back after it.
         private int _fixedOuting = -1;
-        private void PollBackupFlag()
+        private int _flagLast = -9;
+        private void PollBackupFlag(int f)
         {
-            if (!_out.Contains(_realStage) || _fixedOuting == _outingNo) return;
-            long u = UserDataPtr();
-            if (u == 0) return;
-            int f = BackupFlag(u);
-            if (f > 0) { _fixedOuting = _outingNo; Write($"outing {_outingNo}: the game holds a pouch backup (byte {f}); the key stays off for the rest of this outing"); }
+            if (f != _flagLast)
+            {
+                Write($"pouch backup flag {(_flagLast == -9 ? "(first reading)" : _flagLast.ToString())} -> {f} in stage {_realStage} (outing {_outingNo})");
+                _flagLast = f;
+            }
+            if (f <= 0 || !_out.Contains(_realStage)) return;
+            if (_fixedOuting != _outingNo)
+            {
+                _fixedOuting = _outingNo;
+                Write($"outing {_outingNo}: the game holds a pouch backup (byte {f}); the key stays off for the rest of this outing");
+            }
+            if (_config.AutoRestore) MarkBad($"the game held a pouch backup in stage {_realStage} (byte {f}: a fixed pouch)", "a quest with a fixed pouch");
         }
-        // Why the key, Ctrl + the key and the Pickup All reset do nothing now (a quest with a fixed pouch), else null;
-        // brief = the short reason for MessageNotNow.
-        private string KeyFixedWhy(long u, out string brief)
+        // Why the pouch may not be put back (a quest with a fixed pouch), else null; brief = the short reason for the chat.
+        // heldInOuting = the byte was seen non-zero earlier in this outing.
+        internal static string FixedPouchWhy(int questNow, int questOuting, int flag, bool heldInOuting, out string brief)
         {
             brief = "a quest with a fixed pouch";
-            string why = FixedQuestWhy(QuestNow(), OutingQuest());
+            string why = FixedQuestWhy(questNow, questOuting);
             if (why != null) return why;
-            int flag = BackupFlag(u);
             why = BackupFlagWhy(flag);
             if (why != null) { if (flag < 0) brief = "the save data could not be checked"; return why; }
-            if (_fixedOuting == _outingNo) return "the game held a pouch backup earlier in this outing";
+            if (heldInOuting) return "the game held a pouch backup earlier in this outing";
             brief = null;
             return null;
         }
+        // The same for the key, Ctrl + the key and the Pickup All reset, now.
+        private string KeyFixedWhy(long u, out string brief) => FixedPouchWhy(QuestNow(), OutingQuest(), BackupFlag(u), _fixedOuting == _outingNo, out brief);
         // "3001" or "3000-3999" (spaces allowed, the two ends in either order) -> (lo, hi); bad = the entries that could not
         // be read. A null list reads as empty (the key then works in every arena quest).
         internal static List<(int lo, int hi)> ParseQuestRanges(List<string> spec, out List<string> bad)
@@ -991,32 +1167,6 @@ namespace PouchResetKey
             _ => $"the game holds a pouch backup (a quest with a fixed pouch; byte {flag})",
         };
 
-        // Why this is multiplayer, else null: another hunter in the stage, or more than one member in the quest session.
-        // A session that cannot be read counts as multiplayer.
-        private string MultiplayerWhy()
-        {
-            long sp = ReadPtr(_exe + RvaPlayerMgr);
-            if (sp == 0) return "no player manager";
-            long me = PlayerPtr();
-            for (int i = 0; i < 24; i++)
-            {
-                long p = ReadPtr(sp + 0x58 + i * 0x740L);
-                if (p != 0 && p != me && ReadByte(p + 0xC, out var b) && (b & 0xE) != 0) return "another hunter in the stage";
-            }
-            long net = ReadPtr(_exe + RvaNet);
-            long s0 = net != 0 ? ReadPtr(net + 0x258) : 0;
-            long db0 = s0 != 0 ? ReadPtr(s0 + 0x10) : 0;
-            if (db0 != 0 && ReadByte(db0 + 0xBFF0, out var on) && (on & 1) != 0)
-            {
-                var flags = new byte[16 * 0x130];
-                if (!TryRead(db0 + 0x66D0, flags)) return "the quest session is not readable";
-                int members = 0;
-                for (int i = 0; i < 16; i++) if (flags[i * 0x130] != 0) members++;
-                if (members > 1) return $"{members} members in the quest session";
-            }
-            return null;
-        }
-
         // ---------- materials to the box on its own (SendMaterialsAtFreeSlots) ----------
         private const long RvaPad = 0x51C4558, RvaReplaceVtbl = 0x347AE98;
         // The game code the replace-window check relies on (where GiveItem finds the window, and its open test).
@@ -1035,7 +1185,8 @@ namespace PouchResetKey
         // unreadable counts as running) is noted, so that nothing is sent in the 2 s after it.
         private void GameBusyFrame(double now)
         {
-            if (_config.SendMaterialsAtFreeSlots <= 0 || !_config.SendMaterials || _matState != 1 || !_field.Contains(_realStage)) return;
+            if (_matState != 1 || !_field.Contains(_realStage)) return;
+            if (!_config.MakeRoomForPickups && (_config.SendMaterialsAtFreeSlots <= 0 || !_config.SendMaterials)) return;
             long pl = PlayerPtr();
             if (pl == 0) return;
             if (!TryRead(pl + 0x7B70, _busyBuf)) { _gameBusyAt = now; return; }
@@ -1062,13 +1213,32 @@ namespace PouchResetKey
             return null;
         }
 
+        // The window must be seen closed at two polls in a row. null = closed long enough.
+        private string WindowWhy(double now)
+        {
+            string gui = ReplaceWindowState();
+            bool gap = now - _guiLookAt > 0.4;   // the window was not looked at in the poll before: count this as the first look
+            _guiLookAt = now;
+            if (gui != null) _guiClearAt = -1;
+            else if (_guiClearAt < 0 || gap) { _guiClearAt = now; gui = "the replace window was closed only at this check (seen again first)"; }
+            else if (now - _guiClearAt < 0.2) gui = "the replace window was closed only a moment ago";
+            return gui;
+        }
+
+        // Does a menu (or the like) lock the input? null = the pad object cannot be read.
+        private bool? InputLocked()
+        {
+            long pad = ReadPtr(_exe + RvaPad);
+            if (pad == 0 || !ReadInt(pad + 0xE68, out int a) || !ReadInt(pad + 0xE88, out int b)) return null;
+            return (a & 2) != 0 || (b & 2) != 0;
+        }
+
         // Why the player is busy now (a menu locks the input, the game's own pickup runs or ran in the last 2 s), else null.
         private string PlayerBusyWhy(double now)
         {
-            long pad = ReadPtr(_exe + RvaPad);
-            if (pad == 0) return "no pad object";
-            if (!ReadInt(pad + 0xE68, out int a) || !ReadInt(pad + 0xE88, out int b)) return "the pad object is not readable";
-            if ((a & 2) != 0 || (b & 2) != 0) return "input locked (menu?)";
+            bool? locked = InputLocked();
+            if (locked == null) return "the pad object is not readable";
+            if (locked == true) return "input locked (menu?)";
             if (PlayerPtr() == 0) return "no player";
             GameBusyFrame(now);
             if (now - _gameBusyAt < 2.0) return "the game's own pickup is running or just ran";
@@ -1096,12 +1266,28 @@ namespace PouchResetKey
         private void GuiOff(string why)
         {
             _guiState = -1;
-            Write($"materials on its own: OFF for this game start ({why}); the calls from Pickup All still work");
-            try { Log.Warn($"[PouchResetKey] materials on its own is off until the game is restarted ({why}); the calls from Pickup All still work"); } catch { }
+            Write($"materials on its own and room for pickups: OFF for this game start ({why}); the calls from Pickup All still work");
+            try { Log.Warn($"[PouchResetKey] materials on its own and room for pickups are off until the game is restarted ({why}); the calls from Pickup All still work"); } catch { }
         }
 
-        // Every 0.25 s poll in a field stage: when the material pouch has SendMaterialsAtFreeSlots free slots or fewer,
-        // send the materials as a call from Pickup All would. "Not now" is tried again at the next poll (one log line per
+        // A count from which one more pickup may not fit: a fifth of the limit or less is left (99: from 80, 10: from 8,
+        // under 5: the limit itself).
+        internal static bool NearLimit(int count, int limit) => limit > 0 && count >= limit - limit / 5;
+
+        // The first material that may go to the box and is near its carry limit ("id count/limit"), or null.
+        private string MatNearLimit(Item[] pouch)
+        {
+            foreach (var s in pouch)
+            {
+                if (s.Id <= 0 || !NearLimit(s.Count, ItemLimit(s.Id))) continue;
+                var (kind, type, flags) = MatKindTypeFlags(s.Id);
+                if (MatSkipWhy(s.Id, s.Count, kind, type, flags, pouch.Count(x => x.Id == s.Id) > 1, _matKeep) == null) return $"{s.Id} {s.Count}/{ItemLimit(s.Id)}";
+            }
+            return null;
+        }
+
+        // Every 0.25 s poll in a field stage: when the material pouch has SendMaterialsAtFreeSlots free slots or fewer or
+        // a material that may go is near its carry limit, send the materials as a call from Pickup All would. "Not now" is tried again at the next poll (one log line per
         // new reason). The replace window must be seen closed at two polls in a row. When nothing could go, nothing is
         // tried again for 60 s unless another kind comes into the pouch or the hunter leaves the field. After a send, 3 s;
         // after "log only", 30 s.
@@ -1117,25 +1303,21 @@ namespace PouchResetKey
             if (pouch == null) return;
             int free = 0;
             foreach (var it in pouch) if (it.Id == 0) free++;
-            if (free > at) { _matAutoSame = null; _matAutoWhy = null; return; }
+            string near = free > at ? MatNearLimit(pouch) : null;
+            if (free > at && near == null) { _matAutoSame = null; _matAutoWhy = null; return; }
+            string trigger = near == null ? $"{free} free slot(s)" : $"{near} near its carry limit";
             // the kinds only (not the counts): a count that grows does not make a kept item sendable
             string key = _stage + ":" + string.Join(",", pouch.Where(it => it.Id != 0).Select(it => it.Id).OrderBy(i => i));
             if (key == _matAutoSame && now < _matAutoSameUntil) return;
-            string gui = ReplaceWindowState();
-            bool gap = now - _guiLookAt > 0.4;   // the window was not looked at in the poll before: count this as the first look
-            _guiLookAt = now;
-            if (gui != null) _guiClearAt = -1;
-            else if (_guiClearAt < 0 || gap) { _guiClearAt = now; gui = "the replace window was closed only at this check (seen again first)"; }
-            else if (now - _guiClearAt < 0.2) gui = "the replace window was closed only a moment ago";
-            string why = MultiplayerWhy() ?? gui ?? PlayerBusyWhy(now) ?? MatNotNow(out _, QuestNow());
+            string why = WindowWhy(now) ?? PlayerBusyWhy(now) ?? MatNotNow(out _, QuestNow());
             if (why != null)
             {
-                if (why != _matAutoWhy) { _matAutoWhy = why; Write($"MATERIALS on its own ({free} free slot(s)): not now: {why}"); }
+                if (why != _matAutoWhy) { _matAutoWhy = why; Write($"MATERIALS on its own ({trigger}): not now: {why}"); }
                 return;
             }
             _matAutoWhy = null;
             bool logOnly = _config.SendMaterialsLogOnly;
-            string r = SendMaterialsNow(logOnly, $"PouchResetKey itself, {free} free slot(s)");
+            string r = SendMaterialsNow(logOnly, $"PouchResetKey itself, {trigger}");
             if (r == null || logOnly) { _matAutoSame = key; _matAutoSameUntil = now + (logOnly ? 30 : 60); }
             if (logOnly) _matAutoNext = now + 30;
             else if (r != null && r.StartsWith("sent ", StringComparison.Ordinal)) _matAutoNext = now + 3;
@@ -1143,7 +1325,7 @@ namespace PouchResetKey
 
         private static string Hex(long v) => v < 0 ? "?" : "0x" + v.ToString("X");
 
-        // Run once, when SendMaterials is on and the item data is loaded: the checks that must pass before anything is
+        // Run once, when SendMaterials or MakeRoomForPickups is on and the item data is loaded: the checks that must pass before anything is
         // sent. Any failure turns the feature off for this game start, with one line in the SharpPluginLoader log.
         private void MatSetup()
         {
@@ -1170,7 +1352,7 @@ namespace PouchResetKey
             {
                 _matState = 1;
                 _matOff = null;
-                Write($"materials to the box: checks passed ({give}; {flags}); {(_config.SendMaterialsLogOnly ? "log only" : "materials are moved")}");
+                Write($"materials to the box: checks passed ({give}; {flags}); {(!_config.SendMaterials ? "only for the room for pickups" : _config.SendMaterialsLogOnly ? "log only" : "materials are moved")}");
             }
             else MatOff($"{string.Join("; ", probs)} ({give}; {flags})");
         }
@@ -1180,8 +1362,8 @@ namespace PouchResetKey
         {
             _matState = -1;
             _matOff = why;
-            Write($"materials to the box: OFF: {why}");
-            try { Log.Warn($"[PouchResetKey] materials to the box is off until the game is restarted: {why}"); } catch { }
+            Write($"materials to the box and room for pickups: OFF: {why}");
+            try { Log.Warn($"[PouchResetKey] materials to the box and room for pickups are off until the game is restarted: {why}"); } catch { }
         }
 
         // The flags field (+0x18) is taken as right only when the ids with flag 0x2 are exactly SupplyIds and the ids
@@ -1233,6 +1415,18 @@ namespace PouchResetKey
             int kind = -1;
             if (_kindOk && id > 0 && ItemDataReady()) kind = ((delegate* unmanaged<int, int>)(_exe + RvaPouchKind))(id);
             return (kind, type, flags);
+        }
+
+        // The carry limit of id (item data +0x12, a signed byte), -1 when it cannot be read. Kept once read (fixed data).
+        private readonly Dictionary<int, int> _limits = new();
+        private int ItemLimit(int id)
+        {
+            if (_limits.TryGetValue(id, out int v)) return v;
+            long tbl = _exe == 0 ? 0 : ReadPtr(_exe + RvaItemData);
+            if (tbl == 0 || id <= 0 || !ReadInt(tbl + 0xB8, out int n) || id >= n) return -1;
+            long arr = ReadPtr(tbl + 0xC8), e = arr == 0 ? 0 : ReadPtr(arr + id * 8L);
+            if (e == 0 || !ReadByte(e + 0x12, out byte b)) return -1;
+            return _limits[id] = (sbyte)b;
         }
 
         // The game's GiveItem (game thread only; MatNotNow checked the build, the pattern and the globals it uses).
@@ -1446,6 +1640,13 @@ namespace PouchResetKey
             u = 0;
             if (_config == null || !_config.Enabled || !_memOk) return "the plugin is off or the exe is not build 421810";
             if (!_config.SendMaterials) return "SendMaterials is off";
+            return MoveNotNow(out u, quest);
+        }
+
+        // The checks shared with the room for pickups.
+        private string MoveNotNow(out long u, int quest)
+        {
+            u = 0;
             if (_matState != 1) return $"not usable ({_matOff})";
             // 1.2.0: the arenas of ArenaKeyStages count too (only reached from Pickup All: the own check MatAuto stays in the
             // field stages), for a quest entered in this outing that is not in ArenaKeyBlockedQuests
@@ -1468,7 +1669,6 @@ namespace PouchResetKey
             if (_questOverOuting == _outingNo) return "a quest ended in this outing";
             string fixedQuest = FixedQuestWhy(quest, OutingQuest());
             if (fixedQuest != null) return fixedQuest;
-            // 1.2.0: no multiplayer check here: Pickup All decides that (AutoSendMaterialsInMultiplayer); MatAuto checks it
             if (SaveBusy()) return "the game is writing the save data";
             if (ReadPtr(_exe + RvaUserDataGlobal) == 0 || ReadPtr(_exe + RvaGuiGlobal) == 0 || ReadPtr(_exe + RvaAreaGlobal) == 0 || !ItemDataReady())
                 return "the game objects GiveItem uses are not all there";
@@ -1560,6 +1760,7 @@ namespace PouchResetKey
             _outingAt = now;
             if (wasFixed) _fixedOuting = _outingNo;
             if (_field.Contains(_realStage)) _questOverOuting = _outingNo;
+            ForgetCopies();
             _itemSnap = null; _ammoSnap = null; _snapOuting = -1; _snapDue = false;
             _stage = s; _stageSince = now;
             _gameBusyAt = now;   // the game's own pickup was not watched while the plugin was off
@@ -1599,13 +1800,13 @@ namespace PouchResetKey
             return _displayMessage;
         }
         private readonly List<IntPtr> _texts = new();
-        // A message of the key (Chat decides).
-        private void Chat(string text)
+        // auto = a message of the automatic put-back (AutoRestoreChat decides), else of the key (Chat decides).
+        private void Chat(string text, bool auto = false)
         {
-            if (_config == null || !_config.Chat) return;
+            if (_config == null || (auto ? _autoChat == AutoChat.Off : !_config.Chat)) return;
             ChatRaw(text);
         }
-        // The message itself, without the Chat setting (the materials have SendMaterialsChat).
+        // The message itself, without those settings (the materials have SendMaterialsChat, the room MakeRoomChat).
         private unsafe void ChatRaw(string text)
         {
             if (_config == null || string.IsNullOrEmpty(text)) return;
@@ -1654,13 +1855,627 @@ namespace PouchResetKey
             return _player != 0 && now - _playerSince >= need && now - _stageSince >= need;
         }
 
+        // ---------- outings and coming home (the automatic put-back, AutoRestore) ----------
+        // An outing for which the automatic put-back must not run, and why (see MarkBad); _badBrief is the short reason
+        // for the chat line.
+        private int _badOuting = -1;
+        private string _badWhy, _badBrief;
+        // The outing whose start contents were found equal to the pouch in town before leaving, or were chosen with Ctrl +
+        // the key (-1 = none).
+        private int _departOkOuting = -1;
+        // The outing in which OnQuestLeave came, when, and the end-of-outing copy as it was then (the last frame before
+        // the call); when the outing ended (the stage change out of it, seen at a poll).
+        private int _leftOuting = -1;
+        private double _leftAt, _leaveEndAt, _outEndAt;
+        private byte[] _leaveBuf;
+
+        private void MarkBad(string why, string brief)
+        {
+            if (_badOuting == _outingNo) return;
+            _badOuting = _outingNo;
+            _badWhy = why;
+            _badBrief = brief;
+            Write($"outing {_outingNo}: {why}; no automatic put-back after it");
+        }
+
+        private void StageChanged(int from, int to, double now)
+        {
+            bool outNow = _out.Contains(to), outBefore = _out.Contains(from);
+            if (outNow && !outBefore)
+            {
+                _outingNo++;
+                _outingAt = now;
+                _snapDue = true;   // remember the start contents once settled
+                // the pouch in town just before leaving (frozen at OnQuestDepart), for the check when the start
+                // contents are remembered
+                _departBuf = _homeBuf != null && now - _homeAt < 10 ? (byte[])_homeBuf.Clone() : null;
+                _homeFrozen = false;
+                Write($"outing {_outingNo} starts in stage {to}{(_config.AutoRestore && _departBuf == null ? " (the pouch before leaving was not read)" : "")}");
+            }
+            if (!outNow) _snapDue = false;
+            if (_autoDue)
+            {
+                if (!outNow && _town.Contains(to))
+                {
+                    // another town (a walk or a fast travel before the put-back ran): wait for this one instead
+                    _autoAt = now;
+                    _readyAt = -1; _menuShut = false;
+                    _waitWhy = "";
+                    Write($"auto: still due, the hunter moved on to town {to}");
+                }
+                else
+                {
+                    _autoDue = false;
+                    Write($"automatic put-back not done: the stage changed to {to} before it ran (waiting: {_waitWhy})" +
+                         (_autoExpOff ? "; an expedition with AutoRestoreAfterExpeditions off, so no chat line" : ""));
+                    // no chat line when the put-back would not have run anyway (chosen in the config)
+                    AutoNotDone(_autoOuting, _autoExpOff ? null : outNow ? "you left town before it ran" : "the area changed before it ran");
+                }
+            }
+            if (outBefore && !outNow)
+            {
+                _gathered.Clear(); _gatherWait.Clear();
+                _outEndAt = now;
+                if (!_town.Contains(to)) Write($"outing {_outingNo} ends in stage {to}: not a town, no automatic put-back");
+                else if (!_from.Contains(from)) Write($"outing {_outingNo} ends in town {to}: stage {from} is not in AutoRestoreFrom, no automatic put-back");
+                else if (_config.AutoRestore)
+                {
+                    _autoDue = true;
+                    _autoAt = now;
+                    _readyAt = -1; _menuShut = false;
+                    _waitWhy = "";
+                    _autoFrom = from;
+                    _autoOuting = _outingNo;
+                    // decided now, while _outingAt is still the start of this outing (it moves at the next departure)
+                    _autoExpOff = !_config.AutoRestoreAfterExpeditions && !(_questAt >= _outingAt);
+                    Write($"outing {_outingNo} ends in town {to}: automatic put-back once the town is ready" +
+                          (_autoExpOff ? " (an expedition with AutoRestoreAfterExpeditions off: it will do nothing)" : ""));
+                }
+            }
+        }
+
+        // Once the start contents of an outing are remembered: they must equal the pouch in town just before leaving.
+        // The pouch does not change during the loading screen, so a difference means the game handed out a pouch (a
+        // quest with fixed equipment) or something else changed it on the way out.
+        private void CheckDeparture()
+        {
+            if (_departBuf == null) { MarkBad("the pouch in town before leaving was not read", "the pouch was not checked before leaving"); return; }
+            var d = PouchChange(Slots(_departBuf, 0, ItemPouchSlots), Slots(_departBuf, ItemPouchSlots, AmmoPouchSlots), _itemSnap, _ammoSnap, out _);
+            if (d.Length > 0) MarkBad($"the pouch changed on the way out ({d})", "the pouch changed on the way out");
+            else { _departOkOuting = _outingNo; Write($"outing {_outingNo}: the start contents equal the pouch in town before leaving"); }
+        }
+
+        // Pouch copies read every frame (only when the stage number is the current one and no stage change is
+        // pending):
+        //   - during an outing, once its start contents are remembered: the pouches (and, for the log-only put-back,
+        //     the item and ammo box too) at the last frame, so that the put-back at home can see whether the pouch
+        //     changed on the way (OnQuestLeave keeps a copy of it as it was then);
+        //   - in a town or a room: the pouches, for the check on the way out (frozen at OnQuestDepart).
+        private byte[] _endBuf, _spareBuf, _homeBuf, _homeSpare, _departBuf;
+        private int _endOuting = -1;
+        private double _endAt, _homeAt, _homeFrozenAt, _afterUntil;
+        private bool _homeFrozen;
+        private long _areaNow, _udNow;   // refreshed at every poll
+
+        private bool ReadPouchesInto(ref byte[] buf, int len)
+        {
+            if (buf == null || buf.Length != len) buf = new byte[len];
+            return TryRead(_udNow + ItemPouchOff, buf);
+        }
+
+        private void Watch(double now)
+        {
+            bool room = _config.MakeRoomForPickups;
+            if (!(_config.AutoRestore || room) || _areaNow == 0 || _udNow == 0) return;
+            if (room && InputLocked() != false) _lockedAt = now;
+            if (!ReadInt(_areaNow + 0xD328, out var st) || st != _realStage) return;
+            if (!ReadByte(_areaNow + 0xD330, out var pending) || pending != 0) return;
+            if (_out.Contains(_realStage))
+            {
+                if (_snapOuting != _outingNo) return;
+                if (!ReadPouchesInto(ref _spareBuf, _config.AutoRestoreLogOnly ? RegionBytes : PouchBytes)) return;
+                if (_endBuf != null && _endOuting == _outingNo && !_endBuf.AsSpan(0, PouchBytes).SequenceEqual(_spareBuf.AsSpan(0, PouchBytes)))
+                {
+                    PouchFrame(_endBuf, _spareBuf, false);
+                    if (room) NoteGathered(Slots(_endBuf, 0, ItemPouchSlots), Slots(_spareBuf, 0, ItemPouchSlots), now);
+                }
+                // (after the comparison above, so that it still sees the box as it was before a change)
+                if (room && now >= _boxNext) { _boxNext = now + 0.25; ReadItemBox(); }
+                (_endBuf, _spareBuf) = (_spareBuf, _endBuf);
+                _endOuting = _outingNo;
+                _endAt = now;
+            }
+            else if (_config.AutoRestore && _realStage > 0)   // a town, a room or another stage that is not out in the field
+            {
+                if (_homeFrozen && now - _homeFrozenAt < 30) return;
+                _homeFrozen = false;
+                if (!ReadPouchesInto(ref _homeSpare, PouchBytes)) return;
+                if (_homeBuf != null && now < _afterUntil) PouchFrame(_homeBuf, _homeSpare, true);
+                (_homeBuf, _homeSpare) = (_homeSpare, _homeBuf);
+                _homeAt = now;
+            }
+        }
+
+        // After an own write to the pouch: the copy of the last frame is read again, so that the next frame does not take the
+        // write for a change by something else.
+        private void OwnPouchWrite()
+        {
+            if (_endBuf != null && _endOuting == _outingNo && _udNow != 0 && !ReadPouchesInto(ref _endBuf, _endBuf.Length)) _endOuting = -1;
+        }
+
+        // Nothing read before is trusted any more (another save slot, or the plugin was off).
+        private void ForgetCopies()
+        {
+            _autoDue = false; _endBuf = null; _endOuting = -1;
+            _homeBuf = null; _homeFrozen = false; _departBuf = null; _leaveBuf = null; _leftOuting = -1;
+            _notDoneBrief = null; _flagLast = -9; _departOkOuting = -1;
+            _gathered.Clear(); _gatherWait.Clear(); _boxPrev = null;
+        }
+
+        // Two readings of the pouches in a row: the differences go to the own log. In a stage where the key does not
+        // work (the arenas), 4 or more item kinds changing in one frame mean the pouch was replaced (no gathering, item
+        // box or loadout there, and crafting changes at most 3 kinds), so that outing gets no automatic put-back.
+        // afterPutBack: the town after the put-back, where such a replacement is only reported.
+        private void PouchFrame(byte[] prev, byte[] cur, bool afterPutBack)
+        {
+            if (prev.AsSpan(0, PouchBytes).SequenceEqual(cur.AsSpan(0, PouchBytes))) return;
+            var d = PouchChange(Slots(prev, 0, ItemPouchSlots), Slots(prev, ItemPouchSlots, AmmoPouchSlots),
+                                Slots(cur, 0, ItemPouchSlots), Slots(cur, ItemPouchSlots, AmmoPouchSlots), out var kinds);
+            if (kinds == 0) return;
+            Write($"pouch change in stage {_realStage}{(afterPutBack ? " after the automatic put-back" : "")}: {d}");
+            if (kinds < 4) return;
+            if (afterPutBack) Write($"the pouch changed by {kinds} item kinds at once in town after the automatic put-back ({d})");
+            else if (!_field.Contains(_realStage)) MarkBad($"the pouch was replaced in stage {_realStage} ({kinds} item kinds at once: {d})", "the pouch was replaced during the quest");
+        }
+
+        // The automatic put-back waiting for the town.
+        private bool _autoDue;
+        private double _autoAt, _readyAt = -1, _menuAt = -100;   // _menuAt: a menu was last seen open after the town was ready
+        private int _autoFrom, _autoOuting;
+        private string _waitWhy = "";
+        // The finished outing was an expedition and AutoRestoreAfterExpeditions is off (set when it ended).
+        private bool _autoExpOff;
+
+        // sMhArea fields (build 421810): +0xD330 stage change pending, +0x8040 pending jump, +0xD2E8 area rebuild
+        // pending, +0xD2EA town flag, +0x803C number of areas, +0x8048 the areas; the byte +0x38 of an area is 0 while it
+        // is still loading. null when the town is ready for the put-back, else why not.
+        // AreaNotReady: the part that every stage has (also used before the chat line of a put-back that was not done).
+        private static string AreaNotReady(long a)
+        {
+            if (a == 0) return "no area data";
+            if (!ReadByte(a + 0xD330, out var b) || b != 0) return "stage change pending";
+            if (!ReadLong(a + 0x8040, out var jump) || jump != 0) return "jump pending";
+            if (!ReadByte(a + 0xD2E8, out b) || b != 0) return "area rebuild pending";
+            if (!ReadInt(a + 0x803C, out var n) || n < 1 || n > 8) return $"area count {n}";
+            for (int i = 0; i < n; i++)
+            {
+                if (!ReadLong(a + 0x8048 + i * 8L, out var ar) || ar == 0) return $"area {i} missing";
+                if (!ReadByte(ar + 0x38, out b) || b == 0) return $"area {i} still loading";
+            }
+            return null;
+        }
+        private string TownNotReady()
+        {
+            long a = AreaPtr();
+            string area = AreaNotReady(a);
+            if (area != null) return area;
+            if (!ReadByte(a + 0xD2EA, out var b) || b != 1) return "town flag not set";
+            if (!Settled()) return "the hunter is not there yet";
+            if (_homeFrozen) return "the hunter is departing";
+            if (SaveBusy()) return "the game is writing the save data";
+            return null;
+        }
+
+        // Input was seen free since the hunter is in this town: a lock after that is a menu the player opened.
+        private bool _menuShut;
+        private void AutoStep(double now)
+        {
+            if (!_config.AutoRestore)
+            {
+                // switched off (in the settings menu) while it was waiting
+                _autoDue = false;
+                Write("automatic put-back dropped: AutoRestore was turned off");
+                return;
+            }
+            double limit = 90 + _config.SettleSeconds + _config.AutoRestoreDelaySeconds;
+            // A menu the player opened in this town (the item box, a loadout...): wait until it is closed, however long that
+            // takes. Input that has been locked without a break since the arrival is waited for 10 s only.
+            bool? locked = InputLocked();
+            if (locked == false && Settled()) _menuShut = true;
+            if (_readyAt >= 0 && locked == true && (_menuShut || now - _readyAt < 10))
+            {
+                if (_waitWhy != "a menu is open") { Write("auto: waiting: a menu is open"); _waitWhy = "a menu is open"; }
+                _menuAt = now;
+                return;
+            }
+            if (now - Math.Max(_autoAt, _menuAt) > limit)
+            {
+                _autoDue = false;
+                Write($"automatic put-back given up: the town was not ready {limit:0} s after the stage change ({_waitWhy})" +
+                     (_autoExpOff ? "; an expedition with AutoRestoreAfterExpeditions off, so no chat line" : ""));
+                AutoNotDone(_autoOuting, _autoExpOff ? null : "the town was not ready in time");
+                return;
+            }
+            string why = TownNotReady();
+            if (why != null)
+            {
+                if (why != _waitWhy) { Write($"auto: waiting: {why} ({now - _autoAt:0.00}s after the stage change)"); _waitWhy = why; }
+                _readyAt = -1;
+                return;
+            }
+            if (_readyAt < 0)
+            {
+                _readyAt = now;
+                _waitWhy = "ready";
+                Write($"auto: town ready {now - _autoAt:0.00}s after the stage change");
+                if (locked == true) return;   // the next poll waits for the menu, also with AutoRestoreDelaySeconds 0
+            }
+            if (now - Math.Max(_readyAt, _menuAt) < _config.AutoRestoreDelaySeconds) return;
+            _autoDue = false;
+            _afterUntil = now + 30;   // log pouch changes in town for 30 s
+            RunAuto(now);
+        }
+
+        // ---- the decision of the automatic put-back ----
+        // What RunAuto found. AutoSkip checks it in this order; the first reason that applies wins.
+        internal sealed class AutoFacts
+        {
+            public bool ExpeditionOff;          // AutoRestoreAfterExpeditions is off and no quest was entered in this outing
+            public string FixedWhy, FixedBrief; // FixedPouchWhy: a quest with a fixed pouch, the pouch backup byte
+            public string QuestWhy, QuestBrief; // a quest with fixed equipment (ArenaKeyBlockedQuests), else null
+            public bool Remembered;             // the start contents of this outing are remembered
+            public string BadWhy, BadBrief;     // the mark on this outing (MarkBad), else null
+            public bool Checked = true;         // the start contents were checked on the way out, or chosen with Ctrl + the key
+            public string ReadBad;              // the save data check or the pouch read failed, else null
+            public bool EndRead;                // the copy at the end of the outing is there
+            public string Changed;              // the end of the outing against now ("" = the same); null = not compared yet
+            public bool AtStart;                // the pouch now already holds the start contents (only looked at with Changed)
+        }
+        // The reason the put-back is not done (for the log) and its short form for the chat line (null = no chat line: a
+        // reason chosen in the config, or the pouch already holds the start contents). (null, null) = it may be done.
+        internal static (string why, string brief) AutoSkip(AutoFacts f)
+        {
+            if (f.ExpeditionOff) return ("no quest was started in this outing (AutoRestoreAfterExpeditions is off)", null);
+            if (f.FixedWhy != null) return (f.FixedWhy, f.FixedBrief ?? "a quest with a fixed pouch");
+            if (f.QuestWhy != null) return (f.QuestWhy, f.QuestBrief);
+            if (!f.Remembered) return ("the start contents of this outing were not remembered", "the starting contents were not remembered");
+            if (f.BadWhy != null) return (f.BadWhy, f.BadBrief ?? "the pouch changed during the outing");
+            if (!f.Checked) return ("the start contents were not checked on the way out (AutoRestore was turned on during this outing?)", "it was turned on during this outing");
+            if (f.ReadBad != null) return (f.ReadBad, "the pouch data could not be checked");
+            if (!f.EndRead) return ("the pouch at the end of the outing was not read", "the pouch was not checked at the end of the outing");
+            // (another mod, or the game, already put the pouch back: nothing to say when it holds the start contents)
+            if (!string.IsNullOrEmpty(f.Changed)) return ($"the pouch changed on the way home ({f.Changed})", f.AtStart ? null : "the pouch changed on the way home");
+            return (null, null);
+        }
+        // The chat line for a put-back that was not done, or null: none with AutoRestoreLogOnly (it has its own line),
+        // none with AutoRestoreChat Off, none when brief is null (see AutoSkip).
+        internal static string NotDoneText(bool logOnly, AutoChat chat, string brief, string template) =>
+            logOnly || chat == AutoChat.Off || brief == null ? null : (template ?? "").Replace("{why}", brief);
+        // The line as shown: MessageAutoNotDoneOut in a quest or expedition stage (the hunter left town before the
+        // put-back ran, and that outing's start contents are the pouch that was not put back), else MessageAutoNotDone.
+        internal static string NotDoneLine(Config c, AutoChat chat, string brief, bool inOuting) =>
+            NotDoneText(c.AutoRestoreLogOnly, chat, brief, inOuting ? c.MessageAutoNotDoneOut : c.MessageAutoNotDone)?.Replace("{key}", c.Key ?? "");
+
+        // Why no automatic put-back after the quest of this outing (the start contents may be a handed-out pouch), else null:
+        // a quest in ArenaKeyBlockedQuests, and in the arenas also when the quest or that list is not known.
+        internal static string AutoQuestWhy(int quest, bool blocked, bool fromArena, bool listBad, out string brief)
+        {
+            brief = null;
+            if (quest >= 0 && blocked) { brief = "a quest with fixed equipment"; return $"quest {quest} of this outing is in ArenaKeyBlockedQuests"; }
+            if (!fromArena) return null;
+            if (listBad) { brief = "ArenaKeyBlockedQuests cannot be read"; return "ArenaKeyBlockedQuests cannot be read"; }
+            if (quest < 0) { brief = "the quest is not known"; return "the quest of this arena outing is not known"; }
+            return null;
+        }
+
+        // The reason of the chat line waiting to be shown (at most one per outing; null = none), and its outing.
+        private string _notDoneBrief;
+        private int _notDoneOuting = -1;
+        private void AutoNotDone(int outing, string brief)
+        {
+            if (NotDoneText(_config.AutoRestoreLogOnly, _autoChat, brief, "{why}") == null || _notDoneOuting == outing) return;
+            _notDoneOuting = outing;
+            _notDoneBrief = brief;
+        }
+        // At every poll: the waiting line is shown once the hunter is settled in a stage that has finished loading (at
+        // once after RunAuto in town; after a stage change, in the next stage, not during the loading screen). The area
+        // check has only been used in towns and fields so far; after 30 s in the stage with no stage change pending the
+        // line is shown anyway, so that it never waits for the next town.
+        private void ShowNotDone()
+        {
+            if (_notDoneBrief == null || _stage <= 0 || _stage != _realStage || !Settled()) return;
+            long a = AreaPtr();
+            if (AreaNotReady(a) != null && !(Now - _stageSince >= 30 && a != 0 && ReadByte(a + 0xD330, out var pending) && pending == 0)) return;
+            string text = NotDoneLine(_config, _autoChat, _notDoneBrief, _out.Contains(_stage));
+            _notDoneBrief = null;
+            Chat(text, true);
+        }
+
+        private void RunAuto(double now)
+        {
+            bool test = _config.AutoRestoreLogOnly;
+            string tag = test ? "auto (log only)" : "auto";
+            string where = $"from stage {_autoFrom} to {_realStage}, {now - _autoAt:0.0}s after the stage change";
+            long u = UserDataPtr();
+            int quest = QuestNow(), outingQuest = OutingQuest(), flag = BackupFlag(u);
+            Write($"AUTO{(test ? " (log only)" : "")} {where} (snapshot from {_snapWhy ?? "-"}, outing {_autoOuting}, quest {quest}, " +
+                  $"quest of the outing {outingQuest}, pouch backup flag {flag})");
+
+            var f = new AutoFacts
+            {
+                ExpeditionOff = _autoExpOff,
+                Remembered = _itemSnap != null && _snapOuting == _autoOuting,
+                BadWhy = _badOuting == _autoOuting ? _badWhy : null,
+                BadBrief = _badOuting == _autoOuting ? _badBrief : null,
+            };
+            // Not SharpPluginLoader's current quest: in town that is a quest accepted for the next outing (or -1), never
+            // the one that just ended; the quest entered in the outing and the byte cover the finished outing.
+            f.FixedWhy = FixedPouchWhy(-1, outingQuest, flag, _fixedOuting == _autoOuting, out var fixedBrief);
+            f.FixedBrief = fixedBrief;
+            f.QuestWhy = AutoQuestWhy(outingQuest, InRanges(_arenaBlocked, outingQuest), !_field.Contains(_autoFrom), _arenaListBad, out f.QuestBrief);
+            f.Checked = _departOkOuting == _autoOuting;
+            byte[] nowBuf = null;
+            if (!LayoutOk(u, out var bad)) f.ReadBad = bad;
+            else
+            {
+                nowBuf = new byte[test ? RegionBytes : PouchBytes];
+                if (!TryRead(u + ItemPouchOff, nowBuf)) { f.ReadBad = "the pouch could not be read"; nowBuf = null; }
+            }
+            // The copy to compare with: as it was at OnQuestLeave when the quest was left shortly before the stage change
+            // (a pouch given back at that moment by the game or another mod then counts as a change), else the last frame
+            // before the stage change (an expedition, or a multiplayer quest left long before the trip home).
+            byte[] end = _endBuf;
+            double endAt = _endAt;
+            string endWhat = "the last frame before the stage change";
+            if (_leftOuting == _autoOuting)
+            {
+                double gap = _outEndAt - _leftAt;
+                if (gap <= 3.0 && _leaveBuf != null) { end = _leaveBuf; endAt = _leaveEndAt; endWhat = "the last frame before the quest was left"; }
+                else endWhat = $"the last frame before the stage change; the quest was left {gap:0.0} s before it";
+            }
+            f.EndRead = end != null && _endOuting == _autoOuting && end.Length >= PouchBytes;
+            var (skip, brief) = AutoSkip(f);
+            string changed = "";
+            Item[] nowItems = null, nowAmmo = null;
+            if (skip == null)
+            {
+                nowItems = Slots(nowBuf, 0, ItemPouchSlots);
+                nowAmmo = Slots(nowBuf, ItemPouchSlots, AmmoPouchSlots);
+                var endItems = Slots(end, 0, ItemPouchSlots);
+                var endAmmo = Slots(end, ItemPouchSlots, AmmoPouchSlots);
+                Write($"end of the outing ({endWhat}, {now - endAt:0.00}s ago) items:{Describe(endItems)}");
+                Write($"end of the outing ammo:{Describe(endAmmo)}");
+                Write($"now items:{Describe(nowItems)}");
+                Write($"now ammo:{Describe(nowAmmo)}");
+                changed = PouchChange(endItems, endAmmo, nowItems, nowAmmo, out _);
+                f.Changed = changed;
+                // changed on the way home: does the pouch already hold the start contents (as the put-back compares them;
+                // the ammo pouch only with Ammo on)?
+                if (changed.Length > 0)
+                    f.AtStart = PouchChange(_itemSnap, _config.Ammo && _ammoSnap != null ? _ammoSnap : nowAmmo, nowItems, nowAmmo, out _).Length == 0;
+                (skip, brief) = AutoSkip(f);
+            }
+
+            if (skip != null)
+            {
+                // (AtStart is only set when every earlier reason passed, so it belongs to the "on the way home" skip)
+                Write($"{tag} {where}: nothing done: {skip}{(!test && f.AtStart ? "; the pouch already holds the start contents, so no chat line" : "")}");
+                // Log only: what it would have done from the end of the outing, and whether the pouch now looks like that.
+                if (test && changed.Length > 0 && end.Length == RegionBytes)
+                {
+                    var r0 = Simulate(end, out var ia, out var aa);
+                    string same = PouchChange(ia, aa, nowItems, nowAmmo, out _);
+                    Write($"log only: from the end of the outing, after items:{Describe(ia)}");
+                    Write($"log only: from the end of the outing, after ammo:{Describe(aa)}");
+                    Write($"{tag}: from the end of the outing it would have done: {ResultText(r0)}; the pouch now " +
+                         (same.Length == 0 ? "is the same as that result" : $"differs from that result ({same})"));
+                }
+                if (test) Chat($"[Pouch] Log only: the automatic put-back would do nothing ({skip}).", true);
+                else AutoNotDone(_autoOuting, brief);   // one chat line (AutoRestoreChat decides; none when brief is null)
+                return;
+            }
+
+            Result r;
+            if (test)
+            {
+                r = Simulate(nowBuf, out var ia, out var aa);
+                Write($"log only: after items:{Describe(ia)}");
+                Write($"log only: after ammo:{Describe(aa)}");
+            }
+            else
+            {
+                var items = PouchSpan(u, ItemPouchOff, ItemPouchSlots);
+                var ammo = PouchSpan(u, AmmoPouchOff, AmmoPouchSlots);
+                r = ResetBoth(u, items, ammo, "");
+                Write($"after items:{Describe(items)}");
+                Write($"after ammo:{Describe(ammo)}");
+            }
+            // The town copy becomes the pouch as it is now, so this write is not reported as a change and a departure
+            // right after it has a copy to compare with.
+            if (!test) { var hb = new byte[PouchBytes]; if (TryRead(u + ItemPouchOff, hb)) { _homeBuf = hb; _homeAt = now; } else _homeBuf = null; }
+            Write($"{tag} {where}: {(Nothing(r) ? "the pouch already held the start contents" : ResultText(r))}");
+            bool show = _autoChat == AutoChat.Changes ? !Nothing(r) : _autoChat == AutoChat.Short && (r.Short.Count > 0 || r.Kept.Count > 0);
+            if (!show) return;
+            if (test) Chat($"[Pouch] Log only, nothing was changed. It would send {r.Stored.Count} kinds to the box and take {r.Taken.Count} kinds from the box" +
+                           (r.Short.Count > 0 ? $"; {r.Short.Count} kinds would be short." : "."), true);
+            else Chat(Compose(_config.MessageAuto, r), true);
+        }
+
+        // ---------- room for pickups (MakeRoomForPickups) ----------
+        // What was picked up in this outing: item id -> count (item pouch, without the items the reset never moves). Kept
+        // per frame while the start contents are known; never more than the pouch holds of it.
+        private readonly Dictionary<int, int> _gathered = new();
+        // Counts that grew a moment ago; they count as picked up when nothing in the pouch goes down within 0.15 s.
+        private readonly List<(int id, int n, double at)> _gatherWait = new();
+        private double _lockedAt = -100, _usedAt = -100, _boxNext, _roomNext, _roomSameUntil;
+        private Item[] _boxPrev;      // the item section of the box at the last reading (4 times a second)
+        private string _roomSame, _roomWhy, _roomOff;
+
+        private void ReadItemBox()
+        {
+            var (off, n) = BoxOf(Cat.Item);
+            var buf = new byte[n * 16];
+            _boxPrev = _udNow != 0 && TryRead(_udNow + off, buf) ? MemoryMarshal.Cast<byte, Item>(buf).ToArray() : null;
+        }
+
+        // Which counts of the item pouch grew, and whether any count went down (all items): two readings in a row.
+        internal static List<(int id, int n)> Grown(Item[] prev, Item[] cur, out bool used)
+        {
+            var d = new Dictionary<int, int>();
+            foreach (var s in cur) if (s.Id > 0) d[s.Id] = (d.TryGetValue(s.Id, out int c) ? c : 0) + s.Count;
+            foreach (var s in prev) if (s.Id > 0) d[s.Id] = (d.TryGetValue(s.Id, out int c) ? c : 0) - s.Count;
+            used = d.Values.Any(v => v < 0);
+            return d.Where(x => x.Value > 0 && !Untouchable(x.Key)).Select(x => (x.Key, x.Value)).ToList();
+        }
+
+        // Something in the pouch went down at the same time: crafted or swapped, not picked up. A menu open now or a moment
+        // ago: crafted there, or taken out of the box at a camp. The box holds fewer of it than at the last reading: taken
+        // out of the box. In doubt a count is not taken as picked up, and stays in the pouch.
+        private void NoteGathered(Item[] prev, Item[] cur, double now)
+        {
+            var grown = Grown(prev, cur, out bool used);
+            if (used) { _usedAt = now; _gatherWait.Clear(); }
+            else if (now - _usedAt >= 0.15 && now - _lockedAt >= 0.5 && _boxPrev != null)
+                foreach (var (id, n) in grown)
+                    if (BoxCount(_udNow, Cat.Item, id) >= FirstCount(_boxPrev, id)) _gatherWait.Add((id, n, now));
+            TrimGathered(cur);
+        }
+        private void TrimGathered(Item[] cur)
+        {
+            if (_gathered.Count == 0) return;
+            var have = Totals(cur);
+            foreach (int id in _gathered.Keys.ToList())
+            {
+                int h = have.TryGetValue(id, out int c) ? c : 0;
+                if (h <= 0) _gathered.Remove(id);
+                else if (_gathered[id] > h) _gathered[id] = h;
+            }
+        }
+
+        // What to send: (id, count) of picked-up items. slots: picked-up kinds that were not in the start contents, when
+        // atFree free slots or fewer are left (only when all of it was picked up, else no slot comes free). limit: picked-up
+        // items near their carry limit, down to the start count (without extras: only kinds not in the start contents).
+        internal static List<(int id, int n)> RoomPlan(Item[] pouch, Item[] snap, IReadOnlyDictionary<int, int> gathered, Func<int, int> limit, int atFree, bool extras, out string why)
+        {
+            var res = new List<(int id, int n)>();
+            var have = Totals(pouch);
+            var start = Totals(snap);
+            int free = pouch.Count(s => s.Id == 0);
+            var whys = new List<string>();
+            foreach (var (id, g) in gathered.OrderBy(x => x.Key))
+            {
+                int h = have.TryGetValue(id, out int a) ? a : 0, st = start.TryGetValue(id, out int b) ? b : 0;
+                int n = Math.Min(g, h - st);
+                if (n <= 0 || (st > 0 && !extras)) continue;
+                bool full = NearLimit(h, limit(id)), slot = free <= atFree && st == 0 && n == h;
+                if (!full && !slot) continue;
+                res.Add((id, n));
+                if (full) whys.Add($"{id} {h}/{limit(id)}");
+            }
+            why = (whys.Count > 0 ? string.Join(", ", whys) + " near the carry limit, " : "") + $"{free} free slot(s)";
+            return res;
+        }
+
+        // Why an item is not sent, or null: only plain items of the item pouch (pouch kind 0, item type 0, no special flag).
+        internal static string RoomSkipWhy(int id, int kind, int type, long flags) =>
+            type < 0 || flags < 0 ? "unreadable" : kind != 0 ? $"kind {kind}" : type != 0 ? $"type {type}" : (flags & 0x2023) != 0 ? $"flags 0x{flags:X}" : Untouchable(id) ? "supply or fixed" : null;
+
+        // Moves up to n of id from the item pouch to the box: first the slots that did not hold it at the start, from the
+        // back. Returns how many went; bad = the counts of pouch and box together are not as before.
+        private static int RoomMove(long ud, Span<Item> pouch, Item[] snap, int id, int n, out string bad)
+        {
+            static int Sum(Span<Item> p, int id) { int c = 0; foreach (var s in p) if (s.Id == id) c += Math.Max(0, s.Count); return c; }
+            int pouchBefore = Sum(pouch, id), boxBefore = BoxCount(ud, Cat.Item, id), moved = 0;
+            for (int pass = 0; pass < 2; pass++)
+                for (int i = pouch.Length - 1; i >= 0 && moved < n; i--)
+                {
+                    ref Item s = ref pouch[i];
+                    if (s.Id != id || s.Count <= 0 || (pass == 0) == (snap[i].Id == id)) continue;
+                    int part = BoxAdd(ud, Cat.Item, id, Math.Min(s.Count, n - moved));
+                    if (part <= 0) { pass = 2; break; }   // the box is full
+                    s.Count -= part;
+                    if (s.Count == 0) s.Id = 0;
+                    moved += part;
+                }
+            int pouchNow = Sum(pouch, id), boxNow = BoxCount(ud, Cat.Item, id);
+            bad = pouchNow == pouchBefore - moved && boxNow == boxBefore + moved ? null
+                : $"check failed for {id}: pouch {pouchBefore} -> {pouchNow}, box {boxBefore} -> {boxNow}, moved {moved}";
+            return moved;
+        }
+
+        // Every 0.25 s poll in a field stage, with the waits of the materials on their own. "Not now" is tried again at the
+        // next poll. When nothing could go, 60 s unless what was picked up changes; after a send, 3 s.
+        private void RoomAuto(double now)
+        {
+            if (!_config.MakeRoomForPickups || _roomOff != null || _matState != 1 || _udNow == 0) return;
+            for (int i = 0; i < _gatherWait.Count; i++)
+            {
+                var (id, n, at) = _gatherWait[i];
+                if (now - at < 0.15) continue;
+                _gathered[id] = (_gathered.TryGetValue(id, out int g) ? g : 0) + n;
+                _gatherWait.RemoveAt(i--);
+            }
+            if (_gathered.Count == 0 || now < _roomNext) return;
+            if (!_field.Contains(_stage) || _stage == 201 || _stage == 202 || _stage != _realStage || !Settled() || _itemSnap == null || _snapDue || _snapOuting != _outingNo) return;
+            GuiCheck();
+            if (_guiState != 1) return;
+            var buf = new byte[ItemPouchSlots * 16];
+            if (!TryRead(_udNow + ItemPouchOff, buf)) return;
+            var pouch = Slots(buf, 0, ItemPouchSlots);
+            TrimGathered(pouch);
+            var plan = RoomPlan(pouch, _itemSnap, _gathered, ItemLimit, _config.MakeRoomAtFreeSlots, _config.SendExtras, out string trigger);
+            if (plan.Count == 0) { _roomSame = null; _roomWhy = null; return; }
+            string key = string.Join(",", plan.Select(x => $"{x.id}x{x.n}"));
+            if (key == _roomSame && now < _roomSameUntil) return;
+            string why = WindowWhy(now) ?? PlayerBusyWhy(now) ?? MoveNotNow(out _, QuestNow()) ?? KeyFixedWhy(UserDataPtr(), out _);
+            if (why != null)
+            {
+                if (why != _roomWhy) { _roomWhy = why; Write($"ROOM ({trigger}): not now: {why}"); }
+                return;
+            }
+            _roomWhy = null;
+            bool any = RoomSend(UserDataPtr(), plan, trigger);
+            _roomNext = now + 3;
+            // (after a send the same item and count may be picked up again, so nothing is held back then)
+            _roomSame = any ? null : key;
+            _roomSameUntil = now + 60;
+        }
+
+        // True when something went to the box.
+        private bool RoomSend(long u, List<(int id, int n)> plan, string trigger)
+        {
+            var pouch = PouchSpan(u, ItemPouchOff, ItemPouchSlots);
+            Write($"ROOM ({trigger}), stage {_stage}, action {ActionText()}: before{Describe(pouch)}");
+            int kinds = 0;
+            foreach (var (id, n) in plan)
+            {
+                var (kind, type, flags) = MatKindTypeFlags(id);
+                string skip = RoomSkipWhy(id, kind, type, flags);
+                if (skip != null) { Write($"ROOM: {id}x{n} stays: {skip}"); _gathered.Remove(id); continue; }
+                int moved = RoomMove(u, pouch, _itemSnap, id, n, out string bad);
+                Write($"ROOM: {id}x{n} -> box {moved} (box now {BoxCount(u, Cat.Item, id)})");
+                if (moved > 0) kinds++;
+                if (_gathered[id] <= moved) _gathered.Remove(id); else _gathered[id] -= moved;
+                if (bad == null) continue;
+                _roomOff = bad;
+                Write($"ROOM: OFF until the game is restarted: {bad}");
+                try { Log.Warn($"[PouchResetKey] room for pickups is off until the game is restarted: {bad}"); } catch { }
+                break;
+            }
+            Write($"ROOM: after{Describe(pouch)}");
+            OwnPouchWrite();
+            if (kinds > 0 && _config.MakeRoomChat) ChatRaw((_config.MessageMadeRoom ?? "").Replace("{kinds}", kinds.ToString()));
+            return kinds > 0;
+        }
+
         // ---------- main loop ----------
         private bool _keyDown;
-        // True after OnUpdate returned early because Enabled was off (ModMenu can switch it while the game runs).
+        // True after OnUpdate returned early because Enabled was off (the settings menu can switch it while the game runs).
         private bool _wasOff;
 
         public void OnUpdate(float deltaTime)
         {
+            EmbeddedModMenu.EmbeddedMenu.Update();
             // (with an unknown key the poll still runs, for ApiSendMaterials; the key part is skipped)
             if (_config == null || !_memOk) return;
             if (!_config.Enabled) { _wasOff = true; return; }
@@ -1672,37 +2487,43 @@ namespace PouchResetKey
                 if (now >= _nextPoll)
                 {
                     _nextPoll = now + 0.25;
+                    _areaNow = AreaPtr();
                     int s = ReadStage();
                     if (s != _stage)
                     {
                         Write($"stage {_stage} -> {s}");
-                        // out of a stage not in _out into a stage of _out (a field stage or a key arena): remember the pouch once settled
-                        if (_out.Contains(s) && !_out.Contains(_stage)) _snapDue = true;
-                        if (!_out.Contains(s)) _snapDue = false;
-                        // outings (for the materials to the box, the fixed-pouch mark and the arena key), without the stage numbers below
-                        // 0 (no area data)
-                        if (s >= 0 && s != _realStage)
-                        {
-                            if (_out.Contains(s) && !_out.Contains(_realStage)) { _outingNo++; _outingAt = now; Write($"outing {_outingNo} starts in stage {s}"); }
-                            _realStage = s;
-                        }
+                        // outings, without the stage numbers below 0 (no area data)
+                        if (s >= 0 && s != _realStage) { StageChanged(_realStage, s, now); _realStage = s; }
                         _stage = s;
                         _stageSince = now;
                     }
                     long p = PlayerPtr();
                     if (p != _player) { _player = p; _playerSince = now; }
-                    if (_snapDue && Settled())
+                    if (_snapDue && _out.Contains(_stage) && Settled())
                     {
                         _snapDue = false;
                         if (!TakeSnapshot($"entered stage {_stage}")) { _itemSnap = null; _ammoSnap = null; _snapOuting = -1; }
+                        else if (_config.AutoRestore) CheckDeparture();
                     }
-                    try { PollBackupFlag(); } catch (Exception e) { Error("pouch backup flag", e); }
+                    bool isOut = _out.Contains(_realStage);
+                    _udNow = isOut || (_config.AutoRestore && _realStage > 0) ? UserDataPtr() : 0;
+                    try { if (_udNow != 0) PollBackupFlag(BackupFlag(_udNow)); } catch (Exception e) { Error("pouch backup flag", e); }
+                    // the automatic put-back, once the town is ready, and its chat line when it was not done
+                    try
+                    {
+                        if (_autoDue) AutoStep(now);
+                        if (_notDoneBrief != null) ShowNotDone();
+                    }
+                    catch (Exception e) { _autoDue = false; Error("automatic put-back", e); }
                     // materials to the box: the checks once; its own try, so that it never stops the rest of the update
-                    try { if (_config.SendMaterials && _matState == 0) MatSetup(); }
+                    try { if ((_config.SendMaterials || _config.MakeRoomForPickups) && _matState == 0) MatSetup(); }
                     catch (Exception e) { Error("materials setup", e); }
                     // materials to the box on its own, when the material pouch is nearly full
                     try { MatAuto(now); } catch (Exception e) { Error("materials on its own", e); }
+                    // room in the item pouch for the next pickup by hand
+                    try { RoomAuto(now); } catch (Exception e) { Error("room for pickups", e); }
                 }
+                try { Watch(now); } catch (Exception e) { Error("pouch watch", e); }
                 try { GameBusyFrame(now); } catch { }
 
                 // The key counts only while the game window is in front (also when the chat input or a menu is open).
@@ -1719,7 +2540,13 @@ namespace PouchResetKey
                             else if (SaveBusy()) { Chat(NotNowText("the game is saving")); Write("Ctrl+key: the game is writing the save data, not remembered"); }
                             // a pouch the game handed out is never remembered
                             else if (KeyFixedWhy(UserDataPtr(), out var brief) is string fixedWhy) { Chat(NotNowText(brief)); Write($"Ctrl+key: {fixedWhy}, not remembered"); }
-                            else if (TakeSnapshot("Ctrl+key")) Chat(_config.MessageRemembered);
+                            else if (TakeSnapshot("Ctrl+key"))
+                            {
+                                Chat(_config.MessageRemembered);
+                                // contents chosen by the player: the check on the way out no longer applies
+                                _departOkOuting = _outingNo;
+                                if (_badOuting == _outingNo) _badOuting = -1;
+                            }
                         }
                         else DoReset(false, "key");
                     }
@@ -1731,12 +2558,25 @@ namespace PouchResetKey
 
         public void OnSelectSaveSlot(int slot)
         {
-            try { _itemSnap = null; _ammoSnap = null; _snapDue = false; _snapOuting = -1; _fixedOuting = -1; Write($"save slot {slot}: snapshot cleared"); }
+            try { _itemSnap = null; _ammoSnap = null; _snapDue = false; _snapOuting = -1; _fixedOuting = -1; ForgetCopies(); Write($"save slot {slot}: snapshot cleared"); }
             catch (Exception e) { Error("save slot", e); }
         }
 
+        // The hunter departs on a quest (still in town): the town copy of the pouch stays as it is now, so that a pouch the
+        // game hands out from here on shows up in the check on the way out.
+        public void OnQuestDepart(int questId)
+        {
+            try
+            {
+                if (_config == null || !_config.Enabled) return;
+                if (!_out.Contains(_realStage)) { _homeFrozen = true; _homeFrozenAt = Now; }
+                Write($"quest depart {questId} in stage {_realStage}");
+            }
+            catch (Exception e) { Error("quest depart", e); }
+        }
+
         // A quest started (expeditions start none): the quest of this outing, for the fixed-pouch check (the key, the Pickup
-        // All reset and the materials) and the arena key.
+        // All reset and the materials), the arena key and the automatic put-back.
         public void OnQuestEnter(int questId)
         {
             try { _questAt = Now; _questIdIn = questId; Write($"quest enter {questId} (outing {_outingNo})"); }
@@ -1764,9 +2604,22 @@ namespace PouchResetKey
             try { QuestOver("return", questId); }
             catch (Exception e) { Error("quest return", e); }
         }
+        // The quest is left (a moment before the stage change; in multiplayer it can come much earlier). The copy of the last
+        // frame is kept, so that a pouch given back now shows up as a change on the way home (used only when the stage change
+        // comes within 3 s).
         public void OnQuestLeave(int questId)
         {
-            try { QuestOver("leave", questId); }
+            try
+            {
+                if (_out.Contains(_realStage))
+                {
+                    _leftOuting = _outingNo;
+                    _leftAt = Now;
+                    _leaveBuf = _endBuf != null && _endOuting == _outingNo ? (byte[])_endBuf.Clone() : null;
+                    _leaveEndAt = _endAt;
+                }
+                QuestOver("leave", questId);
+            }
             catch (Exception e) { Error("quest leave", e); }
         }
     }
