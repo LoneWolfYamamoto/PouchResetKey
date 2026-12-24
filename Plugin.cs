@@ -1,4 +1,4 @@
-// Pouch Reset Key (PouchResetKey) 1.3.0
+// Pouch Reset Key (PouchResetKey) 1.3.2
 // SharpPluginLoader 2.0.0 plugin for Monster Hunter: World Iceborne 15.23 (build 421810).
 //
 // One key (PageDown by default) puts the item pouch and the ammo pouch back to what they held when the hunter went
@@ -68,6 +68,7 @@
 //   - When the item pouch has MakeRoomAtFreeSlots free slots or fewer: the picked-up kinds that were not in the
 //     starting contents (each frees a slot). When a kind is near its carry limit (a fifth of the limit or less is
 //     left): what was picked up of that kind, down to the start count (not with SendExtras off).
+//     Never more than the item box has room for (1.3.1).
 //   - Checked every 0.25 s in FieldStages, with the waits and checks of the materials below. The count of the item in
 //     the pouch and in the box together must be the same before and after; if not, it stops until the game is restarted.
 //
@@ -93,10 +94,12 @@
 //     items whose data cannot be read.
 //   - (a) only in FieldStages. (b) also in the arenas of ArenaKeyStages for a quest that is not in
 //     ArenaKeyBlockedQuests. Both work the same alone and in multiplayer (1.2.1): after the hunter has settled, with
-//     no stage change pending, not while the game is writing the save data, when the save data checks pass, when no
-//     quest ended in this outing, not in
+//     no stage change pending, not while the game is writing the save data, when the save data checks pass, not in
 //     the quests that hand out a fixed pouch (50910, 66851, 66852) and not while the game holds a copy of the pouches
 //     to give back at the end of the quest.
+//   - After the goal of a quest is reached they go on until the results begin, alone and online; a failure, giving up,
+//     returning and leaving stop them for the rest of the outing. When the hunter stays in the same stage after a quest
+//     that reached its goal, they go on there once the stage has been loaded again (1.3.1, see FollowQuest).
 //   - Before the first use the plugin checks the exe build, that the GiveItem byte pattern has exactly one hit at its
 //     known place, the start bytes of the pouch-kind function, and that the flags of the game's item data match the
 //     SupplyIds (flag 0x2) and FixedIds (flag 0x20) lists exactly; any mismatch turns the feature off for this game
@@ -288,7 +291,7 @@ namespace PouchResetKey
     {
         public string Name => "PouchResetKey";
         public string Author => "LoneWolfYamamoto";
-        private const string Ver = "1.3.0";
+        private const string Ver = "1.3.2";
 
         // (The optional menu mod ModMenu reads _config by reflection; keep the name.)
         private Config _config;
@@ -363,6 +366,20 @@ namespace PouchResetKey
 
         // A box slot that is not in a normal state is never written (a negative count would otherwise create items).
         private static unsafe bool SlotSane(Item* s) => s->Count >= 0 && s->Count <= BoxMax && (s->Id != 0 || s->Count == 0) && s->Id >= 0;
+
+        // How many more of id the item section takes (the slot is chosen as in BoxAdd); box = all its slots.
+        private static int BoxRoom(ReadOnlySpan<Item> box, int id)
+        {
+            if (id <= 0 || Untouchable(id)) return 0;
+            int at = -1;
+            for (int i = 0; i < box.Length; i++)
+            {
+                if (box[i].Id == id) { at = i; break; }
+                if (at < 0 && box[i].Id == 0) at = i;
+            }
+            if (at < 0 || (box[at].Id == 0 && box[at].Count != 0)) return 0;
+            return Math.Max(0, BoxMax - box[at].Count);
+        }
 
         // Puts up to count of id into box section c. Returns how many went in.
         private static unsafe int BoxAdd(long ud, Cat c, int id, int count)
@@ -480,6 +497,7 @@ namespace PouchResetKey
         }
 
         private static unsafe Span<Item> PouchSpan(long ud, long off, int n) => new Span<Item>((void*)(ud + off), n);
+        private static Span<Item> ItemBox(long ud) => PouchSpan(ud, BoxOf(Cat.Item).off, BoxOf(Cat.Item).n);
         private static Item[] Slots(byte[] buf, int firstSlot, int n) => MemoryMarshal.Cast<byte, Item>(buf.AsSpan(firstSlot * 16, n * 16)).ToArray();
 
         // ---------- keys ----------
@@ -942,6 +960,8 @@ namespace PouchResetKey
                 var p = _live;
                 if (p == null || !p.ApiReady) return -1;
                 if (Untouchable(id)) return -1;                       // never moved by the reset
+                long u = UserDataPtr();
+                if (!LayoutOk(u, out _) || BoxRoom(ItemBox(u), id) == 0) return -1;   // the box takes no more of it, so a reset would not help
                 int n = 0;
                 foreach (var s in p._itemSnap) if (s.Id == id) n += Math.Max(0, s.Count);
                 if (n > 0 && !p._config.SendExtras) return -1;         // the reset keeps all of a departure item
@@ -951,7 +971,7 @@ namespace PouchResetKey
         }
 
         // True when a reset would leave at least one item-pouch slot empty: slots holding an item the departure pouch did
-        // not have (and that the item box can take) are freed, while Refill fills a slot for every departure item that has
+        // not have (and that the item box can take all of) are freed, while Refill fills a slot for every departure item that has
         // no slot now and is in the box. Extras of a departure item keep their slot. As ResetPouch does it.
         public static bool ApiFreesSlot()
         {
@@ -964,7 +984,7 @@ namespace PouchResetKey
                 var want = new HashSet<int>();
                 foreach (var s in p._itemSnap) if (s.Id > 0 && s.Count > 0 && !Untouchable(s.Id)) want.Add(s.Id);
                 var pouch = PouchSpan(u, ItemPouchOff, ItemPouchSlots).ToArray();
-                bool boxHasEmpty = BoxFind(u, Cat.Item, 0) >= 0;
+                var held = Totals(pouch);
                 int freed = 0;
                 var inPouch = new HashSet<int>();
                 foreach (var s in pouch)
@@ -972,7 +992,7 @@ namespace PouchResetKey
                     if (s.Id <= 0 || s.Count <= 0) continue;
                     inPouch.Add(s.Id);
                     if (Untouchable(s.Id) || want.Contains(s.Id)) continue;
-                    if (BoxFind(u, Cat.Item, s.Id) >= 0 || boxHasEmpty) freed++;
+                    if (BoxRoom(ItemBox(u), s.Id) >= held[s.Id]) freed++;
                 }
                 int refill = 0;
                 if (p._config.Refill) foreach (var id in want) if (!inPouch.Contains(id) && BoxCount(u, Cat.Item, id) > 0) refill++;
@@ -1000,6 +1020,7 @@ namespace PouchResetKey
             {
                 var p = _live;
                 if (p == null) return null;
+                p.FollowQuest();   // this may come before the own OnUpdate of the frame
                 return p.SendMaterialsNow(quiet, string.IsNullOrEmpty(by) ? "api" : by);
             }
             catch (Exception e) { try { _live?.Error("api materials", e); } catch { } return null; }
@@ -1049,7 +1070,7 @@ namespace PouchResetKey
         private int _outingNo;
         private double _outingAt = -1, _questAt = -1;
         private int _questIdIn = -1;                // the quest id of the last OnQuestEnter (at _questAt)
-        private int _questOverOuting = -1;          // the outing in which a quest end event came
+        private int _questOverOuting = -1;          // the outing in which a quest was over (see FollowQuest)
 
         private bool ItemDataReady() => _exe != 0 && ReadPtr(_exe + RvaItemData) != 0 && ReadPtr(_exe + RvaItemData2) != 0 && ReadPtr(_exe + RvaItemData3) != 0;
 
@@ -1667,6 +1688,7 @@ namespace PouchResetKey
             if (a == 0 || !ReadInt(a + 0xD328, out var st) || st != _stage) return "the stage number changed";
             if (!ReadByte(a + 0xD330, out var pending) || pending != 0) return "a stage change is pending";
             if (_questOverOuting == _outingNo) return "a quest ended in this outing";
+            if (Now - _loadedAt < _config.SettleSeconds) return "the stage was loaded again a moment ago";
             string fixedQuest = FixedQuestWhy(quest, OutingQuest());
             if (fixedQuest != null) return fixedQuest;
             if (SaveBusy()) return "the game is writing the save data";
@@ -1734,12 +1756,94 @@ namespace PouchResetKey
             return res;
         }
 
-        // A quest ended (complete, failed, abandoned, returned or left): no materials are sent for the rest of the outing.
-        // Recorded also while the plugin is off.
-        private void QuestOver(string what, int questId)
+        // ---------- the quest, for the materials and the room for pickups (reads only) ----------
+        // Followed once per frame by the game's own numbers, not by the quest events of SharpPluginLoader: of a goal or a failure it tells only
+        // online, and it tells of everything just before the game changes its numbers.
+        //   sQuest +0x54, the state: 0 none, 1 accepted, 2 running, 3 and 4 goal reached, 5 failed, 6 abandoned, 7 returned from
+        //   sQuest +0x38, the phase: 2 running, 4 the count-down after the end, more than 4 the results
+        // After the goal both go on until the results begin, alone and online. A failure, giving up, returning and leaving stop them at once.
+        // Then nothing is sent for the rest of the outing, with one exception: after a quest that reached its goal they go on with a new quest in
+        // the same field stage, or when that stage is loaded again without a quest (the hunter stayed there). Not after the other ends: the
+        // game takes the box back to the departure when a quest is given up, and it is not known when it does that.
+        private const long RvaQuest = 0x500ED30;
+        private int _questState = -1, _questId = -1;   // as in the last frame, -1 = not read yet
+        private bool _goal;                            // the last quest reached its goal in this outing
+        private bool _loadsAgain;                      // the same stage is loaded again after it
+        private double _loadedAt = -100;               // when that was last seen, or when the new quest began
+
+        // Also while the plugin is off.
+        private void FollowQuest()
         {
-            if (_out.Contains(_realStage)) _questOverOuting = _outingNo;   // 1.2.0: the arenas too (materials may go there)
-            Write($"quest {what} {questId} in stage {_realStage} (outing {_outingNo})");
+            long q = _exe == 0 ? 0 : ReadPtr(_exe + RvaQuest);
+            if (q == 0 || !ReadInt(q + 0x54, out int state) || !ReadInt(q + 0x38, out int phase) || !ReadInt(q + 0x4C, out int id)) return;
+            if (state >= 0 && state <= 7 && (state == 0 || id != -1))   // (a state without a number: the game is accepting the quest just now)
+            {
+                bool left = _questState >= 2 && (state < 2 || id != _questId);
+                bool entered = state >= 2 && _questState >= 0 && (left || _questState < 2 || (state == 2 && _questState > 2));
+                bool ended = state > 2 && (entered || _questState == 2);
+                if (left) QuestOver($"quest {_questId} is left");
+                if (entered)
+                {
+                    if (MayGoOn()) GoOn($"quest {id} begins");
+                    _goal = false;
+                }
+                if (ended && state <= 4)
+                {
+                    _goal = _questOverOuting != _outingNo;
+                    Write($"quest {id}: goal reached in stage {_realStage} (outing {_outingNo})");
+                }
+                else if (ended)
+                {
+                    _goal = false;
+                    QuestOver($"quest {id} {(state == 5 ? "failed" : state == 6 ? "is abandoned" : "is returned from")}");
+                }
+                _questState = state;
+                _questId = id;
+            }
+            if (state > 2 && phase > 4 && _questOverOuting != _outingNo) QuestOver($"the results of quest {id} begin");
+
+            if (!MayGoOn() && !_loadsAgain) return;
+            double now = Now;
+            bool loads = SameStageLoads();
+            if (loads && state < 2 && MayGoOn())
+            {
+                _loadsAgain = true;
+                GoOn("the stage is loaded again after the quest");
+            }
+            if (loads && _loadsAgain) _loadedAt = now;   // SettleSeconds count from the end of the loading
+            else if (now - _loadedAt >= _config.SettleSeconds) _loadsAgain = false;
+        }
+
+        // No materials and no room for pickups for the rest of the outing (the arenas too: materials may go there).
+        private void QuestOver(string why)
+        {
+            if (!_out.Contains(_realStage)) return;
+            _questOverOuting = _outingNo;
+            Write($"{why} in stage {_realStage} (outing {_outingNo}): no materials and no room for pickups from now on");
+        }
+
+        private bool MayGoOn() => _questOverOuting == _outingNo && _goal && _field.Contains(_realStage) && _realStage != 201 && _realStage != 202;
+        private void GoOn(string why)
+        {
+            _questOverOuting = -1;
+            _loadedAt = Now;
+            Write($"{why} in stage {_realStage} (outing {_outingNo}): materials and room for pickups go on");
+        }
+
+        // The stage in which the hunter is gets loaded again. Its number stays the same: the change is pending for one frame, after that one of
+        // the areas is not loaded for some seconds.
+        private bool SameStageLoads()
+        {
+            long a = AreaPtr();
+            if (a == 0 || !ReadInt(a + 0xD328, out int s) || s != _realStage || !ReadInt(a + 0xD320, out int wanted) || wanted != s) return false;
+            if (ReadByte(a + 0xD330, out byte pending) && pending != 0) return true;
+            if (!ReadInt(a + 0x803C, out int areas)) return false;
+            for (int i = 0; i < Math.Min(8, areas); i++)
+            {
+                long ar = ReadPtr(a + 0x8048 + i * 8L);
+                if (ar != 0 && ReadByte(ar + 0x38, out byte loaded) && loaded == 0) return true;
+            }
+            return false;
         }
 
         // Back on after being off (ModMenu can switch Enabled while the game runs): the stage was not followed meanwhile,
@@ -1759,6 +1863,7 @@ namespace PouchResetKey
             _outingNo++;
             _outingAt = now;
             if (wasFixed) _fixedOuting = _outingNo;
+            _goal = _loadsAgain = false;
             if (_field.Contains(_realStage)) _questOverOuting = _outingNo;
             ForgetCopies();
             _itemSnap = null; _ammoSnap = null; _snapOuting = -1; _snapDue = false;
@@ -2334,11 +2439,27 @@ namespace PouchResetKey
         private void NoteGathered(Item[] prev, Item[] cur, double now)
         {
             var grown = Grown(prev, cur, out bool used);
-            if (used) { _usedAt = now; _gatherWait.Clear(); }
+            if (used)
+            {
+                _usedAt = now;
+                SettleGathered(now);                                 // what waited long enough was picked up, whatever goes down now
+                _gatherWait.Clear();
+            }
             else if (now - _usedAt >= 0.15 && now - _lockedAt >= 0.5 && _boxPrev != null)
                 foreach (var (id, n) in grown)
                     if (BoxCount(_udNow, Cat.Item, id) >= FirstCount(_boxPrev, id)) _gatherWait.Add((id, n, now));
             TrimGathered(cur);
+        }
+        // Nothing went down in the 0.15 s after it: it was picked up. The rest waits on.
+        private void SettleGathered(double now)
+        {
+            for (int i = 0; i < _gatherWait.Count; i++)
+            {
+                var (id, n, at) = _gatherWait[i];
+                if (now - at < 0.15) continue;
+                _gathered[id] = (_gathered.TryGetValue(id, out int g) ? g : 0) + n;
+                _gatherWait.RemoveAt(i--);
+            }
         }
         private void TrimGathered(Item[] cur)
         {
@@ -2355,7 +2476,8 @@ namespace PouchResetKey
         // What to send: (id, count) of picked-up items. slots: picked-up kinds that were not in the start contents, when
         // atFree free slots or fewer are left (only when all of it was picked up, else no slot comes free). limit: picked-up
         // items near their carry limit, down to the start count (without extras: only kinds not in the start contents).
-        internal static List<(int id, int n)> RoomPlan(Item[] pouch, Item[] snap, IReadOnlyDictionary<int, int> gathered, Func<int, int> limit, int atFree, bool extras, out string why)
+        // Never more than room, what the item box still takes of the item.
+        internal static List<(int id, int n)> RoomPlan(Item[] pouch, Item[] snap, IReadOnlyDictionary<int, int> gathered, Func<int, int> limit, Func<int, int> room, int atFree, bool extras, out string why)
         {
             var res = new List<(int id, int n)>();
             var have = Totals(pouch);
@@ -2365,7 +2487,7 @@ namespace PouchResetKey
             foreach (var (id, g) in gathered.OrderBy(x => x.Key))
             {
                 int h = have.TryGetValue(id, out int a) ? a : 0, st = start.TryGetValue(id, out int b) ? b : 0;
-                int n = Math.Min(g, h - st);
+                int n = Math.Min(Math.Min(g, h - st), room(id));
                 if (n <= 0 || (st > 0 && !extras)) continue;
                 bool full = NearLimit(h, limit(id)), slot = free <= atFree && st == 0 && n == h;
                 if (!full && !slot) continue;
@@ -2408,22 +2530,18 @@ namespace PouchResetKey
         private void RoomAuto(double now)
         {
             if (!_config.MakeRoomForPickups || _roomOff != null || _matState != 1 || _udNow == 0) return;
-            for (int i = 0; i < _gatherWait.Count; i++)
-            {
-                var (id, n, at) = _gatherWait[i];
-                if (now - at < 0.15) continue;
-                _gathered[id] = (_gathered.TryGetValue(id, out int g) ? g : 0) + n;
-                _gatherWait.RemoveAt(i--);
-            }
+            SettleGathered(now);
             if (_gathered.Count == 0 || now < _roomNext) return;
             if (!_field.Contains(_stage) || _stage == 201 || _stage == 202 || _stage != _realStage || !Settled() || _itemSnap == null || _snapDue || _snapOuting != _outingNo) return;
             GuiCheck();
             if (_guiState != 1) return;
             var buf = new byte[ItemPouchSlots * 16];
-            if (!TryRead(_udNow + ItemPouchOff, buf)) return;
+            var boxBuf = new byte[BoxOf(Cat.Item).n * 16];
+            if (!TryRead(_udNow + ItemPouchOff, buf) || !TryRead(_udNow + BoxOf(Cat.Item).off, boxBuf)) return;
             var pouch = Slots(buf, 0, ItemPouchSlots);
+            var box = Slots(boxBuf, 0, BoxOf(Cat.Item).n);
             TrimGathered(pouch);
-            var plan = RoomPlan(pouch, _itemSnap, _gathered, ItemLimit, _config.MakeRoomAtFreeSlots, _config.SendExtras, out string trigger);
+            var plan = RoomPlan(pouch, _itemSnap, _gathered, ItemLimit, id => BoxRoom(box, id), _config.MakeRoomAtFreeSlots, _config.SendExtras, out string trigger);
             if (plan.Count == 0) { _roomSame = null; _roomWhy = null; return; }
             string key = string.Join(",", plan.Select(x => $"{x.id}x{x.n}"));
             if (key == _roomSame && now < _roomSameUntil) return;
@@ -2478,6 +2596,7 @@ namespace PouchResetKey
             EmbeddedModMenu.EmbeddedMenu.Update();
             // (with an unknown key the poll still runs, for ApiSendMaterials; the key part is skipped)
             if (_config == null || !_memOk) return;
+            try { FollowQuest(); } catch (Exception e) { Error("quest", e); }
             if (!_config.Enabled) { _wasOff = true; return; }
             bool down = false;
             try
@@ -2583,27 +2702,11 @@ namespace PouchResetKey
             catch (Exception e) { Error("quest enter", e); }
         }
 
-        // The quest end events: after one, no materials are sent in this outing.
-        public void OnQuestComplete(int questId)
-        {
-            try { QuestOver("complete", questId); }
-            catch (Exception e) { Error("quest complete", e); }
-        }
-        public void OnQuestFail(int questId)
-        {
-            try { QuestOver("fail", questId); }
-            catch (Exception e) { Error("quest fail", e); }
-        }
-        public void OnQuestAbandon(int questId)
-        {
-            try { QuestOver("abandon", questId); }
-            catch (Exception e) { Error("quest abandon", e); }
-        }
-        public void OnQuestReturn(int questId)
-        {
-            try { QuestOver("return", questId); }
-            catch (Exception e) { Error("quest return", e); }
-        }
+        // only for the log, see FollowQuest
+        public void OnQuestComplete(int questId) { try { Write($"event: quest complete {questId}"); } catch { } }
+        public void OnQuestFail(int questId) { try { Write($"event: quest fail {questId}"); } catch { } }
+        public void OnQuestAbandon(int questId) { try { Write($"event: quest abandon {questId}"); } catch { } }
+        public void OnQuestReturn(int questId) { try { Write($"event: quest return {questId}"); } catch { } }
         // The quest is left (a moment before the stage change; in multiplayer it can come much earlier). The copy of the last
         // frame is kept, so that a pouch given back now shows up as a change on the way home (used only when the stage change
         // comes within 3 s).
@@ -2618,7 +2721,7 @@ namespace PouchResetKey
                     _leaveBuf = _endBuf != null && _endOuting == _outingNo ? (byte[])_endBuf.Clone() : null;
                     _leaveEndAt = _endAt;
                 }
-                QuestOver("leave", questId);
+                Write($"event: quest leave {questId} in stage {_realStage} (outing {_outingNo})");
             }
             catch (Exception e) { Error("quest leave", e); }
         }

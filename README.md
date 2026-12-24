@@ -1,4 +1,4 @@
-# Pouch Reset Key (PouchResetKey) 1.3.0
+# Pouch Reset Key (PouchResetKey) 1.3.2
 
 Press PageDown during a quest or expedition to put the item pouch and the ammo pouch back to what they held when you set out. Extra items go to the item box, and used-up items are refilled from it.
 
@@ -57,7 +57,7 @@ Press PageDown during a quest or expedition to put the item pouch and the ammo p
 | `FieldStages` | `[101, 102, 103, 104, 105, 106, 107, 108, 109, 203, 403, 405, 406, 409, 411, 412, 413, 415, 416, 417]` | Stage numbers (from HunterPie's stage list) where the mod works: 101-105 the five regions, 106-107 the Great Ravine, 108 Hoarfrost Reach, 109 the Guiding Lands, 203 and 411 the siege areas, 403 Ley Line Corridor, 405 the Confluence, 406 the special Ancient Forest, 409 El Dorado, 412-413 Origin Isle, 415-416 Secluded Valley, 417 Castle Schrade. |
 | `ArenaKeyStages` | `[201, 202]` | Arena stage numbers where the key also works, in every quest that is not in `ArenaKeyBlockedQuests`. When PickupAll asks, materials are sent there too, with the same quest check. Stages that are also in `FieldStages` count as field stages. `[]` turns the key off in the arenas. |
 | `ArenaKeyBlockedQuests` | `["3000-3999", "63000-63999"]` | Quests in which the key never works in `ArenaKeyStages`, as quest numbers (`"3001"`) or ranges (`"3000-3999"`). The default holds the quests with fixed equipment: arena quests (3000 to 3999) and challenge quests and other fixed-equipment event quests (63000 to 63999). Their pouch may be handed out in town before departure, so keep them in the list. If an entry cannot be read, the key and the materials do nothing in the arenas. |
-| `SendMaterials` | `true` | Send all the materials in the material pouch that may go to the item box, with the game's own item function: when the material pouch is nearly full (`SendMaterialsAtFreeSlots`), and when Pickup All 1.1.0 or later asks (one of its pickups was refused because the material pouch has no free slot or the material is at its carry limit). Items appraised at the end of the quest, supply items, items the game keeps in the pouch and the items in `MaterialKeepIds` stay. Only in `FieldStages` (in `ArenaKeyStages` too when PickupAll asks, for a quest not in `ArenaKeyBlockedQuests`); not after the quest has ended (until you next set out), not in quests that hand out a fixed pouch, and not while the game is saving. `false`: the material pouch is never touched. |
+| `SendMaterials` | `true` | Send all the materials in the material pouch that may go to the item box, with the game's own item function: when the material pouch is nearly full (`SendMaterialsAtFreeSlots`), and when Pickup All 1.1.0 or later asks (one of its pickups was refused because the material pouch has no free slot or the material is at its carry limit). Items appraised at the end of the quest, supply items, items the game keeps in the pouch and the items in `MaterialKeepIds` stay. Only in `FieldStages` (in `ArenaKeyStages` too when PickupAll asks, for a quest not in `ArenaKeyBlockedQuests`); not once the results of a quest have begun or the quest has failed, was abandoned or was left (until you next set out; for staying in the same area see "Multiplayer"), not in quests that hand out a fixed pouch, and not while the game is saving. `false`: the material pouch is never touched. |
 | `SendMaterialsAtFreeSlots` | `6` | Send the materials as soon as the material pouch (24 slots) has this many free slots or fewer, or a material that may go is near its carry limit (from 80 of 99), without Pickup All asking (0 to 24). Checked every 0.25 s. It waits while a menu locks the input, while the game's window to give up or replace an item is open or about to open, and for 2 s after a pickup by the game (by hand). When nothing could go, it waits 60 s unless another kind comes into the pouch. `0`: only when Pickup All asks. |
 | `SendMaterialsLogOnly` | `false` | `true` only works out what would be sent and writes it to the log (with `WriteLog` on); nothing in the game changes. |
 | `MaterialKeepIds` | `[494]` | Item numbers (the game's internal item ids) that always stay in the material pouch. 494 (Bazelgeuse Talon) is the only material used for crafting in the field. |
@@ -91,6 +91,7 @@ Press PageDown during a quest or expedition to put the item pouch and the ammo p
 
 - The mod works in multiplayer. It lets you refill your pouch from the item box even in the middle of a fight, which is an advantage the normal game does not give.
 - It changes only your own item pouch, ammo pouch, material pouch and item box. It does not read or change other players' data and sends nothing over the network. Everything works the same alone and in multiplayer, including sending materials when the material pouch is nearly full.
+- After the quest goal is reached, `SendMaterials` and `MakeRoomForPickups` go on until the countdown is over. When the quest fails, they stop at once. The key still works then. If you stay in the same area after a completed quest, they start again about 2 seconds after the area has loaded.
 
 ## Known issues
 
@@ -169,7 +170,7 @@ Source: https://github.com/LoneWolfYamamoto/PouchResetKey
 - `SendExtras`（初期値 `true`）：`false` にすると、出発時にあった品は増えた分もポーチに残します（出発時になかった品は常にボックスへ送ります）。
 - `Ammo`（初期値 `true`）：`false` にすると、弾・ビンのポーチは戻さず、アイテムポーチだけを戻します。
 - `Chat`（初期値 `true`）：`false` にすると、キーで戻したときのチャット表示を出しません。ほかの表示は、素材を送ったときが `SendMaterialsChat`、拠点での自動の戻しが `AutoRestoreChat`、空き作りが `MakeRoomChat` で決めます。文は初期状態では英語で、`MessageDone` などを書き換えれば日本語にできます。
-- `SendMaterials`、`SendMaterialsAtFreeSlots`（初期値 `true`、`6`）：素材ポーチ（24 枠）の空き枠が `SendMaterialsAtFreeSlots` 以下になったときと、PickupAll（1.1.0 以降）に頼まれたときに、素材ポーチの素材をアイテムボックスへ送ります。`SendMaterialsAtFreeSlots` は 0〜24 で決め、`0` にすると PickupAll に頼まれたときだけ送ります。メニューを開いている間、アイテムの入れ替え画面が出ている間、手で拾った直後は待ってから送ります。クエストが終わったあと（次の出発まで）と、決まったポーチを渡すクエストでは送りません。`SendMaterials` を `false` にすると、素材ポーチには触りません。
+- `SendMaterials`、`SendMaterialsAtFreeSlots`（初期値 `true`、`6`）：素材ポーチ（24 枠）の空き枠が `SendMaterialsAtFreeSlots` 以下になったときと、PickupAll（1.1.0 以降）に頼まれたときに、素材ポーチの素材をアイテムボックスへ送ります。`SendMaterialsAtFreeSlots` は 0〜24 で決め、`0` にすると PickupAll に頼まれたときだけ送ります。メニューを開いている間、アイテムの入れ替え画面が出ている間、手で拾った直後は待ってから送ります。クエストの結果が始まったあとや、失敗・リタイア・帰還のあと（次の出発まで。同じ場所の探索に残ったときは「マルチプレイ」の節）と、決まったポーチを渡すクエストでは送りません。`SendMaterials` を `false` にすると、素材ポーチには触りません。
 - `MaterialKeepIds`（初期値 `[494]`）：素材ポーチに残すアイテムの番号です。初期値の 494 は、現地での調合に使う唯一の素材です。
 
 全設定は上の英語の Settings の表にあります。
@@ -178,6 +179,7 @@ Source: https://github.com/LoneWolfYamamoto/PouchResetKey
 
 - マルチプレイでも動きます。戦闘中でもボックスから補充できるので、通常のゲームより有利になります。
 - 触るのは自分のポーチとボックスだけで、ほかのプレイヤーのデータは読み書きせず、通信で何も送りません。素材ポーチの空き枠が少なくなったときに素材を送る働きも含めて、ソロでもマルチプレイでも同じように動きます。
+- クエストの目標を達成したあとも、`SendMaterials` と `MakeRoomForPickups` は、カウントダウンが終わるまで送ります。クエストに失敗したときは、すぐに止まります。キーはそのあとも効きます。達成したあと同じ場所の探索に残ったときは、読み込みが終わって約 2 秒で、また送り始めます。
 
 ### 注意点
 

@@ -5,7 +5,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AssemblyName>PouchResetKey</AssemblyName>
     <RootNamespace>PouchResetKey</RootNamespace>
-    <Version>1.3.0</Version>
+    <Version>1.3.2</Version>
     <Authors>LoneWolfYamamoto</Authors>
     <Copyright>Copyright (c) 2026 LoneWolfYamamoto</Copyright>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
